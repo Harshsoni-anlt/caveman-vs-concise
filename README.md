@@ -112,7 +112,7 @@ A grader from a different model family, or a person, would be a stronger check.
 - **34 questions × 3 repeats.** The gap is large and consistent (32 of 34), but the questions are one person's
   everyday set: debugging asks, code questions and short explanations.
 - **Not quite the same message.** "Answer concisely." goes after the question. Caveman's command goes before it, and
-  the skill's rules load with it. That is how each is used in practice.
+  the skill's rules load with it.
 - **Input tokens.** Each Caveman call's input was 1,701 to 1,788 tokens above its concise twin (same question, same
   repeat; `--table` prints the range). That count includes cached tokens, and the run cannot separate the skill's
   rules from anything else the slash command adds. Caveman's claim is about output, so this repo leads with output.
