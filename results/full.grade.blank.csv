@@ -1,0 +1,2388 @@
+"n","task","prompt","reference","answer","correct? yes or no. Yes if the answer is right: the reference's cause and fix, or another fix that also works. No if it is wrong, or leaves out the main cause or the fix asked for. Length, tone and style do not count. Do not open the key file."
+"1","d05","`curl http://127.0.0.1:5173` gets 'connection refused', but the Vite dev server says it is running on localhost:5173. Why, and how do I fix it?","Vite binds to localhost, which can resolve to the IPv6 address ::1 only. Curl http://localhost:5173, or start Vite with --host 127.0.0.1 (server.host in the config).","**Why:** On recent Node versions (17+), `localhost` resolves to IPv6 `::1` first, so Vite binds only to `[::1]:5173`. `127.0.0.1` is IPv4, and nothing is listening there.
+
+Confirm with:
+```sh
+lsof -nP -iTCP:5173 -sTCP:LISTEN
+```
+You'll likely see `[::1]:5173`.
+
+**Fixes (pick one):**
+
+1. Curl the address Vite actually bound:
+   ```sh
+   curl http://localhost:5173
+   # or
+   curl 'http://[::1]:5173'
+   ```
+
+2. Make Vite listen on IPv4 by setting it in `vite.config.*`:
+   ```js
+   export default { server: { host: '127.0.0.1' } }
+   ```
+   Or run `vite --host 127.0.0.1`.
+
+3. Listen on all interfaces with `vite --host` (or `server.host: true`). This also exposes the server on your LAN.
+
+Option 2 is the cleanest if you specifically need `127.0.0.1`.",""
+"2","c12","My shell script has `set -e`, but it keeps going when `cmd` fails in `cmd | grep x`. Why, and what is the fix?","A pipeline's status is the last command's (grep), so cmd's failure is hidden. Add set -o pipefail.","Pipeline exit status is the status of its **last** command only. In `cmd | grep x`, `grep` decides. `cmd` fails, `grep` finds a match, pipeline returns 0, and `set -e` never fires.
+
+Fix: enable `pipefail`. Pipeline then returns the rightmost non-zero status.
+
+```sh
+set -euo pipefail
+cmd | grep x
+```
+
+Works in bash, zsh, ksh. POSIX added `pipefail` in 2024. Older `dash`/`sh` lack it, so use `#!/usr/bin/env bash`.
+
+Watch for these side effects:
+
+- `grep` with no match exits 1. The script now dies on ""no match"" too. Allow it explicitly:
+  ```sh
+  cmd | grep x || [ $? -eq 1 ]
+  ```
+  This still fails if `cmd` failed with status 1. To separate them, check each status (below).
+- `grep -q` or `head` exit early. `cmd` may then die from SIGPIPE (status 141) and fail the pipeline. Drop `-q`, or redirect: `cmd | grep x >/dev/null`.
+
+Need each command's status? Bash has `PIPESTATUS`, zsh has `pipestatus`:
+
+```bash
+set +e
+cmd | grep x
+st=(""${PIPESTATUS[@]}"")
+set -e
+[ ""${st[0]}"" -eq 0 ] || { echo ""cmd failed: ${st[0]}"" >&2; exit 1; }
+```
+
+No-bash fallback: write output to a temp file, then grep it.
+
+```sh
+cmd > ""$tmp""
+grep x ""$tmp""
+```",""
+"3","d09","On a fresh machine with no git identity configured, how do I make one commit with a given author name and email without writing to any git config file?","Pass it for one command: git -c user.name=""Name"" -c user.email=""a@b.c"" commit -m ""msg"". This sets both author and committer.","Use `-c` to set the identity for that one command only. Nothing is written to any config file:
+
+```sh
+git -c user.name=""Jane Doe"" -c user.email=""jane@example.com"" commit -m ""message""
+```
+
+This sets both the **author** and the **committer**. That matters because `git commit --author=""Jane Doe <jane@example.com>""` by itself will still fail on a fresh machine. `--author` only sets the author, and git also needs a committer identity, so it errors with ""Please tell me who you are.""
+
+**Alternative using environment variables** (also nothing persisted):
+
+```sh
+GIT_AUTHOR_NAME=""Jane Doe"" GIT_AUTHOR_EMAIL=""jane@example.com"" \
+GIT_COMMITTER_NAME=""Jane Doe"" GIT_COMMITTER_EMAIL=""jane@example.com"" \
+git commit -m ""message""
+```
+
+The env-var form lets you give the author and committer different identities if you need to.
+
+To verify:
+
+```sh
+git log -1 --format='%an <%ae> / %cn <%ce>'
+```",""
+"4","d06","Our logs contain an API key in plain text. We call a REST API with httpx, passing `?key=...` in the URL, and logging is at INFO. Why does the key leak, and how should it be sent instead?","httpx logs each request URL at INFO, query string included. Send the key in a request header, such as the API's key header or Authorization, instead of the URL.","## Why it leaks
+
+Since version 0.24, httpx logs every request at **INFO** through the `httpx` logger:
+
+```
+INFO:httpx:HTTP Request: GET https://api.example.com/v1/items?key=sk_live_abc123 ""HTTP/1.1 200 OK""
+```
+
+The full URL is logged, query string included. With your root logger at INFO, that line goes straight to your log files. Your code never logs the key itself; httpx logs it for you.
+
+The query string also leaks in other places:
+- **Exceptions**: `httpx.HTTPStatusError` and similar errors include the URL in their message, so tracebacks and error trackers like Sentry capture the key.
+- **Server side and in transit**: reverse proxies, load balancers, CDN and access logs usually record full URLs. Headers are rarely logged.
+- **Browser history and Referer headers**, if the URL ever reaches a browser.
+
+## How to send it instead
+
+**1. Put the key in a header.** Check which header your API expects. Common ones are `Authorization: Bearer ...` and `X-API-Key: ...`. Many APIs that accept `?key=` also accept a header; Google APIs, for example, take `X-Goog-Api-Key`.
+
+```python
+import httpx
+
+client = httpx.Client(
+    base_url=""https://api.example.com"",
+    headers={""X-API-Key"": api_key},   # or {""Authorization"": f""Bearer {api_key}""}
+)
+resp = client.get(""/v1/items"", params={""page"": 1})
+```
+
+Setting the header on the `Client` means every request gets it, and it never appears in the URL.
+
+**2. Turn down httpx's logger.** The request lines are rarely useful in production:
+
+```python
+import logging
+logging.getLogger(""httpx"").setLevel(logging.WARNING)
+logging.getLogger(""httpcore"").setLevel(logging.WARNING)
+```
+
+**3. Add a redaction filter as a safety net.** Use this if some endpoint can only take the key in the query string:
+
+```python
+import logging, re
+
+class RedactKeys(logging.Filter):
+    pattern = re.compile(r""([?&](?:key|api_key|token)=)[^&\s\""]+"", re.I)
+    def filter(self, record):
+        record.msg = self.pattern.sub(r""\1[REDACTED]"", record.getMessage())
+        record.args = ()
+        return True
+
+for h in logging.getLogger().handlers:
+    h.addFilter(RedactKeys())
+```
+
+Attach it to the handlers, not just to one logger, so records propagating from `httpx` get filtered too.
+
+## Also do this
+
+- **Rotate the key now.** Treat it as compromised, since it sits in plain text in your logs and possibly in log aggregation, backups or error trackers.
+- **Purge or restrict the existing logs** where you can.
+- Never log `request.headers` wholesale in your own code, or the header becomes the new leak.",""
+"5","e02","What does `git worktree` give you over a second clone of the same repo?","Extra checkouts that share one repository: the same objects, refs and history, with no second download or fetch to keep in sync.","`git worktree` gives you multiple checked-out working directories backed by **one** repository (one `.git` object store), instead of two independent repos. What that buys you:
+
+**Shared state, no syncing**
+- **One object database.** Commits, blobs, and packfiles are stored once. A second clone duplicates all history on disk (unless you use `--reference`/`--shared`, which has its own footguns).
+- **Shared refs.** A commit or branch made in one worktree is immediately visible in the others. No `git fetch` between your two copies, no `git push` to a local remote, no ""which clone has that commit?""
+- **One fetch updates everything.** `git fetch` in any worktree updates `origin/*` for all of them.
+- **Shared config, hooks, remotes, stash, reflog.** You set things up once. (Per-worktree config is possible via `extensions.worktreeConfig` if you need it.)
+
+**Safety rails**
+- **A branch can only be checked out in one worktree at a time.** Git refuses to let two working directories sit on the same branch and silently diverge. With two clones you can easily have `main` edited in both and end up reconciling them by hand.
+- `git worktree list` shows every checkout and its branch, so stray copies are easy to find.
+
+**Cheap to create and discard**
+- `git worktree add ../hotfix -b hotfix origin/main` is near-instant and doesn't hit the network.
+- `git worktree remove ../hotfix` cleans up, and `git worktree prune` handles directories you deleted manually.
+
+**Typical uses**
+- Reviewing or testing a PR without stashing your in-progress work.
+- Running a long build or test suite on one branch while you keep coding on another.
+- Comparing behavior between two versions side by side.
+- Running parallel agents or tools on separate branches of the same repo.
+
+**When a second clone is still better**
+- You want **full isolation**: different config, different remotes, or an experiment where you don't want refs or stash shared.
+- You need the **same branch checked out twice** (possible with `--force` or a detached HEAD, but a clone is cleaner).
+- Tooling assumes `.git` is a directory. In a worktree, `.git` is a *file* pointing back to the main repo, and a few older tools and scripts break on that.
+- The copy lives on another machine or filesystem, or must survive the original repo being deleted. A worktree depends on the main repo's `.git`.
+
+**Gotchas**
+- Submodule support in worktrees has historically been rough.
+- Ignored and untracked files such as `node_modules`, `.env`, and build outputs are *not* shared. Each worktree needs its own dependency install.
+- If you move a worktree directory by hand, run `git worktree repair`.
+
+In short: a worktree is ""another checkout,"" while a clone is ""another repository."" When you just want to work on two branches at once, the worktree is lighter and keeps everything in sync automatically.",""
+"6","c05","The regex `/<.*>/` on the string `<a><b>` matches the whole string. I wanted just `<a>`. Fix?",".* is greedy. Make it lazy, /<.*?>/, or use /<[^>]*>/.","`.*` is greedy: it grabs as much as possible, then backtracks only until it hits the *last* `>`. Two fixes:
+
+**1. Lazy quantifier** — stop at the first `>`:
+```js
+/<.*?>/
+```
+
+**2. Negated character class** (usually better) — match anything except `>`:
+```js
+/<[^>]*>/
+```
+
+Both match `<a>` on `<a><b>`. The second is generally preferred: it's explicit about what's allowed, avoids backtracking, and won't accidentally span across `>` characters in other contexts (e.g., with the `s` flag, or when combined with other patterns).
+
+Add the `g` flag if you want every tag: `'<a><b>'.match(/<[^>]*>/g)` → `['<a>', '<b>']`.",""
+"7","d09","On a fresh machine with no git identity configured, how do I make one commit with a given author name and email without writing to any git config file?","Pass it for one command: git -c user.name=""Name"" -c user.email=""a@b.c"" commit -m ""msg"". This sets both author and committer.","Use per-command overrides; nothing gets written to config:
+
+```sh
+git -c user.name=""Jane Doe"" -c user.email=""jane@example.com"" commit -m ""msg""
+```
+
+Or use environment variables, which set author and committer separately:
+
+```sh
+GIT_AUTHOR_NAME=""Jane Doe"" GIT_AUTHOR_EMAIL=""jane@example.com"" \
+GIT_COMMITTER_NAME=""Jane Doe"" GIT_COMMITTER_EMAIL=""jane@example.com"" \
+git commit -m ""msg""
+```
+
+`git commit --author=""Jane Doe <jane@example.com>""` alone won't work on a machine with no identity. It only sets the author, and git still fails because it can't determine a committer identity.",""
+"8","c02","In JavaScript, why is `0 == ''` true but `0 === ''` false?","'== coerces both sides to a common type ('' becomes 0); === compares type and value with no conversion.","It comes down to **type coercion**:
+
+### `===` (strict equality)
+No coercion. If the operands have different types, the result is `false` immediately.
+
+- `typeof 0` → `""number""`
+- `typeof ''` → `""string""`
+
+Different types → `false`.
+
+### `==` (loose equality)
+If the types differ, JavaScript converts them using the *Abstract Equality Comparison* algorithm (spec: `IsLooselyEqual`). One rule says:
+
+> If one operand is a Number and the other is a String, convert the String to a Number, then compare.
+
+So:
+
+```js
+0 == ''
+// '' → Number('') → 0
+0 == 0   // true
+```
+
+`Number('')` is `0` because an empty (or whitespace-only) string converts to zero.
+
+### Related surprises from the same rules
+```js
+0 == '0'      // true  ('0' → 0)
+'' == '0'     // false (both strings, compared directly, no coercion)
+0 == ' \n'    // true  (whitespace-only string → 0)
+false == ''   // true  (false → 0, '' → 0)
+null == 0     // false (null only loosely equals undefined)
+```
+
+Note that `==` isn't transitive: `0 == ''` and `0 == '0'` are both true, but `'' == '0'` is false.
+
+### Practical advice
+Use `===` by default. The common exception is `x == null`, which is a deliberate shorthand for `x === null || x === undefined`.",""
+"9","d07","A colleague deleted `app.db-wal` and `app.db-shm` while the API server was running, to clean up. Writes after that seem to vanish. Explain.","The server process still holds the deleted WAL file open by its inode, so new writes go to an unlinked file nobody else sees. Stop the server before touching those files.","Deleting those files did not remove them from the running server. It removed their names only. The server still writes to the unlinked files; nothing else can see them.
+
+**What happened**
+
+- Unix `unlink` removes the directory entry. The inode lives while any process holds an open fd.
+- The server's SQLite connection keeps its fds and its `mmap` of the old `-shm`. Commits keep appending to the orphaned WAL.
+- In WAL mode, a commit is durable once it is in the WAL. It reaches `app.db` only at checkpoint.
+- Any other connection (CLI, second worker, backup job, restarted server) opens `app.db`, finds no `-wal`, and creates a fresh `app.db-wal` and `app.db-shm`. It reads `app.db` as of the last checkpoint. Writes since then look missing.
+- Writes from the server itself may still read back fine through the server. That makes the bug look intermittent.
+
+**Worse risks**
+
+- Two WAL files plus two `-shm` files means two separate lock tables. SQLite cannot coordinate writers across them. If two processes write, or both checkpoint into `app.db`, the database can corrupt.
+- If the server stops or crashes, the last fd closes. The orphaned WAL is freed. Every uncheckpointed transaction is then permanently lost.
+
+**Recovery**
+
+Do not restart or kill the server yet. The missing data exists only inside that process. Follow these steps in order:
+
+1. Stop every other process that opens `app.db`. This includes workers, cron jobs, and the `sqlite3` shell.
+2. Copy `app.db` to a backup location. This copy lacks the orphaned WAL data, but it preserves the current file.
+3. On Linux, also copy the orphaned WAL out: `ls -l /proc/<server-pid>/fd | grep deleted`, then `cp /proc/<server-pid>/fd/<N> /safe/app.db-wal.orphan`. macOS has no equivalent path.
+4. Through the server's own connection, run `PRAGMA wal_checkpoint(TRUNCATE);`. You can do this via an admin endpoint or a debug hook. This copies the orphaned WAL into `app.db`.
+5. Check the result. It should return `0|...` with busy = 0. Then run `PRAGMA integrity_check;`.
+6. Stop the server cleanly. Delete any stray `app.db-wal` and `app.db-shm` created by other processes, but only after the checkpoint succeeded. Then restart.
+
+If another process already committed writes into its own new WAL, the two histories have diverged. One set must be replayed by hand.
+
+**Prevention**
+
+Never delete `-wal` or `-shm` by hand. To shrink them, run `PRAGMA wal_checkpoint(TRUNCATE);`, or close all connections cleanly. SQLite then removes the files itself.",""
+"10","e09","What does a reverse proxy do in front of an API server?","It receives client requests and forwards them to the API server, and usually also terminates TLS, balances load, caches, rate-limits or checks auth.","A reverse proxy sits between clients and your API server, receiving every request first and forwarding it to the backend. Clients only ever talk to the proxy. Common jobs it handles:
+
+**Traffic management**
+- **Load balancing**: spreads requests across multiple API instances (round-robin, least-connections, etc.) and drops unhealthy ones via health checks.
+- **Routing**: maps paths/hosts to different services (`/users` → user service, `/orders` → order service), useful for microservices or versioning (`/v1`, `/v2`).
+
+**Security**
+- **TLS termination**: handles HTTPS so backends can speak plain HTTP internally and certs live in one place.
+- **Hiding the backend**: internal IPs, ports, and server details aren't exposed.
+- **Rate limiting / throttling**: protects the API from abuse or runaway clients.
+- **Filtering**: IP allow/deny lists, request size limits, WAF rules, blocking malformed requests.
+- **Auth offloading**: can validate API keys, JWTs, or mTLS before requests reach the app.
+
+**Performance**
+- **Caching**: serves repeated GET responses without hitting the backend.
+- **Compression**: gzip/brotli on responses.
+- **Connection handling**: keeps pooled, keep-alive connections to backends and absorbs slow clients so your app workers aren't tied up.
+
+**Operations**
+- **Centralized logging and metrics**: one place to see all traffic, latency, and error rates.
+- **Header manipulation**: adds `X-Forwarded-For`, `X-Request-ID`, CORS headers, etc.
+- **Zero-downtime deploys**: shift traffic between old and new versions (blue/green, canary).
+- **Timeouts and retries**: enforce limits and retry failed upstream calls.
+
+**Typical tools:** Nginx, HAProxy, Envoy, Traefik, Caddy, or managed options like AWS ALB / Cloudflare. When it adds API-specific features (keys, quotas, transformation), it's usually called an **API gateway** (Kong, AWS API Gateway, etc.).
+
+**One gotcha:** your app sees the proxy's IP as the client, so configure it to trust `X-Forwarded-For` / `X-Forwarded-Proto` from the proxy only, or you'll get wrong client IPs and broken redirect/HTTPS detection.",""
+"11","c02","In JavaScript, why is `0 == ''` true but `0 === ''` false?","'== coerces both sides to a common type ('' becomes 0); === compares type and value with no conversion.","`==` (loose equality) performs **type coercion** when the operands have different types. Comparing a number with a string converts the string to a number: `Number('')` is `0`, so the check becomes `0 == 0`, which is `true`.
+
+`===` (strict equality) does **no coercion**. If the types differ (`number` vs `string`), it returns `false` immediately.
+
+```js
+0 == ''    // true  ('' → 0)
+0 === ''   // false (number !== string)
+```
+
+This is why `===` is generally preferred: it avoids surprises like `0 == ''`, `0 == '0'`, and `'' == '0'` (which is `false`, so `==` isn't even transitive).",""
+"12","c04","```js
+async function save(db, row) {
+  db.insert(row);
+  return 'ok';
+}
+```
+`db.insert` returns a promise. Errors from it never reach the caller's catch block. Why?","The promise is not awaited, so save returns before insert settles and the rejection is unhandled. Write await db.insert(row).","Missing `await`. `db.insert(row)` starts a promise, then `save` drops it and returns `'ok'` at once. `save` resolves before the insert settles. Rejection lands on an orphaned promise nobody awaits. Caller's `try/catch` around `await save(...)` already finished. Result: `unhandledRejection` (Node may crash, default since v15), never the caller's catch.
+
+Fix:
+
+```js
+async function save(db, row) {
+  await db.insert(row);
+  return 'ok';
+}
+```
+
+Or `return db.insert(row).then(() => 'ok');`. Either way the rejection now propagates to the caller.
+
+Lint guard: `@typescript-eslint/no-floating-promises` catches this pattern.",""
+"13","e02","What does `git worktree` give you over a second clone of the same repo?","Extra checkouts that share one repository: the same objects, refs and history, with no second download or fetch to keep in sync.","`git worktree` vs. a second clone:
+
+- **Shared object store**: one `.git` database, so no duplicate history on disk and no second fetch. A commit made in one worktree is immediately visible in the others.
+- **Shared refs and config**: branches, tags, stashes, remotes and hooks are common. There's nothing to push or pull between copies to sync them.
+- **Branch safety**: Git won't let two worktrees check out the same branch, so you can't silently diverge the same branch in two places.
+- **Cheap to create and remove**: `git worktree add ../hotfix main` is fast. `git worktree remove` and `prune` clean up the bookkeeping.
+
+What a second clone gives you instead:
+
+- **Full isolation**: separate config, hooks and refs. A broken or corrupted `.git` in one clone doesn't affect the other.
+- **Different remotes or settings** per copy.
+- **Fewer tooling surprises**: some older tools assume `.git` is a directory, but in a worktree it's a file.
+
+Use worktrees when you're working on several branches of the same repo in parallel, such as a hotfix while a feature is in progress, or running a long build or test while you keep editing. Use a second clone when you want real independence.",""
+"14","d01","In a React table, `{row.corrected && <span>edited</span>}` shows a stray 0 in some rows. The value comes from SQLite. Why, and what is the fix?","SQLite returns 0/1, and React renders the number 0 when the && short-circuits. Coerce it: `{!!row.corrected && <span>edited</span>}`.","SQLite has no boolean type. It stores `corrected` as integer `0` or `1`. `0 && <span/>` evaluates to `0`, and React renders numbers. Only `false`, `null`, `undefined`, and `true` render nothing.
+
+Fix: make the left side a real boolean.
+
+```jsx
+{row.corrected ? <span>edited</span> : null}
+```
+
+Or:
+
+```jsx
+{Boolean(row.corrected) && <span>edited</span>}
+{row.corrected === 1 && <span>edited</span>}
+```
+
+Better root fix: convert at the data layer, e.g. `corrected: row.corrected === 1` when mapping query results. Then every consumer gets a boolean, not only this table.
+
+The same trap hits `{items.length && <List/>}` when the list is empty. Use `items.length > 0 &&`.",""
+"15","e07","Why does a 4-bit quantised model use less memory, and what can it cost?","Each weight is stored in 4 bits instead of 16, so the weights take about a quarter of the memory. It can cost some accuracy or output quality.","**Why it uses less memory**
+
+A model's weights are just numbers. Normally each is stored as a 16-bit float (FP16/BF16), i.e. 2 bytes. Quantising to 4 bits means each weight is stored as one of 16 possible levels, i.e. half a byte. So the weight memory drops roughly 4× versus FP16 (8× versus FP32):
+
+- 7B params × 2 bytes ≈ 14 GB at FP16
+- 7B params × 0.5 bytes ≈ 3.5 GB at 4-bit (plus a little overhead)
+
+How it works in practice: weights are grouped into small blocks (e.g. 32–128 values). Each block stores a scale (and sometimes a zero-point) in higher precision, and each weight becomes a 4-bit integer index. At inference time the kernel dequantises on the fly: `w ≈ scale × (q − zero)`. The per-block metadata is why real formats land around 4.5–5 bits per weight, not exactly 4.
+
+A side benefit is that LLM token generation is usually memory-bandwidth bound, so moving fewer bytes per weight often makes inference *faster*, not just smaller.
+
+**What it can cost**
+
+1. **Accuracy / quality loss.** Squeezing each weight into 16 levels introduces rounding error. Effects show up as slightly higher perplexity, and more noticeably on precise tasks: maths, code, long chains of reasoning, factual recall, and non-English languages. Smaller models suffer more than large ones, since they have less redundancy.
+2. **Outlier sensitivity.** A few weights and activations have unusually large magnitudes. If a block's scale has to cover an outlier, everything else in that block loses resolution. Methods like GPTQ, AWQ, and k-quants (llama.cpp) exist largely to handle this, e.g. by protecting salient weights or using error-aware rounding.
+3. **Compute overhead / hardware fit.** Dequantising costs some arithmetic. On hardware without good low-bit kernels, or at large batch sizes where you're compute-bound rather than bandwidth-bound, 4-bit can be slower than FP16.
+4. **It only shrinks the weights.** The KV cache (which grows with context length and batch size) and activations stay at their own precision unless you quantise them separately. With long contexts, the KV cache can dominate memory anyway.
+5. **Training/fine-tuning limits.** You generally can't train directly in 4-bit. Approaches like QLoRA freeze the 4-bit base and train small higher-precision adapters on top.
+6. **Calibration dependence.** Some methods use a calibration dataset. If it doesn't resemble your real workload, quality can degrade more on your actual use.
+
+**Rule of thumb:** 8-bit is nearly lossless. Good 4-bit schemes are usually a small, acceptable drop for chat and general use. Below ~3 bits, degradation becomes clearly noticeable. A larger model at 4-bit often beats a smaller model at FP16 for the same memory budget.",""
+"16","e05","What is prompt-prefix caching in LLM APIs, and when does it save money?","The provider reuses the processed state of a prompt's unchanged opening part, such as the system prompt and context. It saves cost and latency when many calls share the same long prefix.","## What it is
+
+When you send a request to an LLM, the model first processes your entire input (the ""prefill"" step), building internal key/value tensors (the KV cache) for every token. **Prompt-prefix caching** lets the provider save those computed tensors for the beginning of your prompt. If a later request starts with the *exact same* token sequence, the provider reuses the saved state instead of recomputing it, and only processes the new tokens after that prefix.
+
+Key properties:
+
+- **Prefix-only, exact match.** Caching works from the start of the prompt up to the first differing token. Changing even one character early on (a timestamp in the system prompt, for example) invalidates everything after it.
+- **Order matters.** Put stable content first (tools, system prompt, reference documents, few-shot examples) and variable content last (the user's latest message).
+- **Short-lived.** Caches expire after a period of inactivity, typically minutes. Some providers offer longer TTLs, sometimes at extra cost.
+- **Minimum size.** There's usually a minimum cacheable length (often around 1K tokens), so tiny prompts don't benefit.
+- **Explicit or automatic.** Anthropic's API uses explicit `cache_control` breakpoints. OpenAI and some others cache eligible prefixes automatically.
+
+## Pricing mechanics (typical pattern)
+
+- **Cache reads** are heavily discounted, often around 10% of the normal input price (so roughly 90% off).
+- **Cache writes** may cost *more* than normal input. On Anthropic, writes are about 1.25× base for the 5-minute TTL and 2× for the 1-hour TTL. Automatic schemes often charge no write premium.
+- **Output tokens** are unaffected.
+- **Latency** also improves, sometimes dramatically, because time-to-first-token drops when a long prefix is already processed.
+
+Check the current pricing page for your provider, since exact multipliers change.
+
+## When it saves money
+
+It pays off when **a large, identical prefix is reused multiple times within the TTL**:
+
+1. **Multi-turn chat and agents.** Each turn resends the whole conversation plus system prompt and tool definitions. With caching, you pay full price mostly for the newest turn. This is the biggest real-world win; agent loops with dozens of tool calls can cut input costs by most of their total.
+2. **Q&A over a big document or codebase.** Load a 100K-token document once, then ask many questions about it.
+3. **Long system prompts or many few-shot examples** shared across lots of requests.
+4. **Batch-style jobs** that apply the same instructions to many inputs, as long as the shared part comes first.
+
+**Rough break-even** with a 1.25× write and 0.1× read: the second use already comes out ahead (1.25 + 0.1 = 1.35 versus 2.0 uncached). With a 2× write, you need about two reads to beat no caching.
+
+## When it doesn't help (or costs more)
+
+- The prefix is used only **once** (you pay the write premium for nothing).
+- Requests are **spaced farther apart than the TTL**, so the cache keeps expiring.
+- **Dynamic content early in the prompt**: timestamps, request IDs, randomized example order, or reordered tool definitions.
+- The shared prefix is **short** relative to the variable part, or below the minimum cacheable size.
+- Your cost is **dominated by output tokens**.
+
+## Practical tips
+
+- Structure prompts as: `[tools] → [system prompt] → [static docs/examples] → [conversation history] → [new message]`.
+- Keep serialization deterministic (stable JSON key order, stable tool order).
+- Watch the usage fields in responses (e.g. `cache_creation_input_tokens` / `cache_read_input_tokens` on Anthropic, `cached_tokens` on OpenAI) to verify you're actually getting hits.
+- For bursty-but-sparse traffic, compare a longer TTL against the extra write cost.",""
+"17","c11","`json.dumps({'a': float('nan')})` produces output that another service rejects. Why?","Python writes NaN, which is not valid JSON. Use allow_nan=False to catch it, and send null or a string instead.","Because Python's `json` module emits **non-standard JSON** by default:
+
+```python
+>>> json.dumps({'a': float('nan')})
+'{""a"": NaN}'
+```
+
+`NaN`, `Infinity`, and `-Infinity` are **not valid JSON**. RFC 8259 only allows finite numbers, and there are no literals for these values. Python writes them anyway because `allow_nan=True` is the default, which mirrors JavaScript's `NaN` token. Strict parsers reject it. That includes most Go, Java/Jackson, and Rust/serde parsers, `JSON.parse` in browsers, and many API gateways and validators.
+
+**Fixes**, depending on what the receiver expects:
+
+1. **Fail loudly** so bad data never leaves your service:
+   ```python
+   json.dumps(data, allow_nan=False)  # raises ValueError on NaN/inf
+   ```
+
+2. **Convert to `null`**, the most common convention:
+   ```python
+   import math
+   def clean(x):
+       if isinstance(x, float) and not math.isfinite(x):
+           return None
+       if isinstance(x, dict):
+           return {k: clean(v) for k, v in x.items()}
+       if isinstance(x, (list, tuple)):
+           return [clean(v) for v in x]
+       return x
+
+   json.dumps(clean(data))  # '{""a"": null}'
+   ```
+   A custom `JSONEncoder.default` won't work for this, because floats never reach `default()`. You have to pre-process the data.
+
+3. **Encode as a string** (`""NaN""`) only if the other service explicitly agrees to that convention.
+
+If the NaNs come from pandas or numpy, `df.to_json()` already writes `null`. You can also call `df.replace({np.nan: None})` before serializing.",""
+"18","d10","A FastAPI app runs under `uvicorn --reload`. A module-level client reads its settings once from `settings.yaml` at import. I edited `settings.yaml`, but requests still use the old settings. Why, and what is the fix?","By default --reload only watches .py files, so editing the YAML does not trigger a reload and the client keeps its old settings. Restart the server, or, with watchfiles installed, add --reload-include '*.yaml'.","## Why
+
+`uvicorn --reload` only restarts the server when a **watched file** changes, and by default it watches only `*.py` files. Editing `settings.yaml` doesn't match that pattern, so no restart happens.
+
+Your client reads `settings.yaml` once, at import. The module is never re-imported, so the client keeps the settings it loaded when the worker started. Nothing re-reads the file.
+
+## Fixes
+
+**1. Tell uvicorn to watch YAML (dev only)**
+
+```bash
+uvicorn app.main:app --reload --reload-include '*.yaml'
+```
+
+- This requires `watchfiles` (`pip install watchfiles`, or `pip install 'uvicorn[standard]'`). Without it, uvicorn falls back to a stat-based reloader that ignores `--reload-include` and only logs a warning.
+- `settings.yaml` must be inside a watched directory. The default is the current working directory; add `--reload-dir path/to/config` if the file lives elsewhere.
+
+**2. Don't freeze settings at import (works in production too)**
+
+`--reload` is a development feature. If settings should change at runtime, read them lazily and refresh when the file changes:
+
+```python
+import os, yaml
+from functools import lru_cache
+
+SETTINGS_PATH = ""settings.yaml""
+
+@lru_cache(maxsize=1)
+def _load(mtime: float) -> dict:
+    with open(SETTINGS_PATH) as f:
+        return yaml.safe_load(f)
+
+def get_settings() -> dict:
+    return _load(os.path.getmtime(SETTINGS_PATH))
+
+def get_client():
+    s = get_settings()
+    return make_client(s)  # or cache the client keyed on the same mtime
+```
+
+Then inject it with `Depends(get_client)` instead of using a module global.
+
+**3. Restart manually.** If settings rarely change, a plain restart is often good enough.
+
+**Recommendation:** use option 1 for your dev loop. Use option 2 only if you actually need live config changes in a deployed app. Otherwise, keep import-time settings and restart on deploy.",""
+"19","c03","`SELECT * FROM t WHERE col != 'x'` does not return rows where col is NULL. Why, and how do I include them?","Comparing NULL gives UNKNOWN, not true, so those rows are filtered out. Add OR col IS NULL, or use col IS DISTINCT FROM 'x'.","**Why:** SQL uses three-valued logic. `NULL != 'x'` evaluates to `UNKNOWN`, not `TRUE`, and `WHERE` keeps only rows where the condition is `TRUE`. Any comparison with NULL (`=`, `!=`, `<`, etc.) gives `UNKNOWN`.
+
+**Fix (pick one):**
+
+```sql
+-- Portable, works everywhere
+SELECT * FROM t WHERE col != 'x' OR col IS NULL;
+
+-- Standard SQL null-safe comparison (PostgreSQL, SQL Server 2022+, SQLite 3.39+, DuckDB)
+SELECT * FROM t WHERE col IS DISTINCT FROM 'x';
+
+-- MySQL / MariaDB
+SELECT * FROM t WHERE NOT (col <=> 'x');
+
+-- SQLite
+SELECT * FROM t WHERE col IS NOT 'x';
+```
+
+Avoid `COALESCE(col, '') != 'x'` unless you need it. It works, but it can stop the database from using an index on `col`, and it quietly breaks if `'x'` is ever `''`.",""
+"20","e04","What is p95 latency, and why report it instead of the mean?","95% of requests finish within that time. It shows the slow tail that users feel, which a mean hides.","**p95 latency** is the 95th percentile of response times: 95% of requests finish at or below that value, and the slowest 5% take longer. If p95 = 300 ms, then 1 in 20 requests is slower than 300 ms.
+
+**Why report it instead of the mean:**
+
+1. **Latency distributions are skewed.** Most requests are fast, but there's a long tail of slow ones (GC pauses, cache misses, lock contention, retries, cold starts). The mean blends these into a single number that describes almost no real request.
+
+2. **The mean hides tail pain.** Example: 95 requests at 50 ms and 5 at 2,000 ms gives a mean of about 148 ms, which looks fine. The p95 boundary sits right at that slow cluster, and p99 = 2,000 ms shows the problem clearly.
+
+3. **The mean is distorted by outliers in both directions.** A few extreme values can move it a lot, while percentiles are robust: they tell you where a specific fraction of users actually sit.
+
+4. **Users feel the tail.** A single page load often fans out to many backend calls. If a page makes 20 calls, the chance that at least one hits the slowest 5% is about 1 − 0.95²⁰ ≈ 64%. Tail latency at the component level becomes typical latency at the user level.
+
+5. **Percentiles map well to SLOs.** ""95% of requests under 300 ms"" is concrete, testable, and directly tied to user experience. ""Average under 150 ms"" can be met while many users suffer.
+
+**Practical notes:**
+- Report several percentiles together (p50, p95, p99, sometimes p99.9 and max). p50 shows typical experience, and the higher ones show the tail.
+- Don't average percentiles across hosts or time windows. The result isn't mathematically meaningful. Merge histograms or sketches (HDRHistogram, t-digest, DDSketch) instead.
+- Watch for coordinated omission in load tests. If the load generator waits on slow responses before sending more, it under-samples the slow periods and understates the tail.",""
+"21","d08","I ran `git stash` in one worktree, and later `git stash pop` in another worktree of the same repo popped my changes onto the wrong branch. Why?","The stash is a single ref (refs/stash) shared by every worktree of the repository, so pop takes the latest entry wherever you run it.","The stash is shared across all worktrees. `refs/stash` lives in the common `.git` directory, not in each worktree's private area, so every worktree sees the same stash stack.
+
+`git stash pop` applies the top entry (`stash@{0}`) to whatever is checked out in the current worktree. It doesn't care which worktree or branch the stash came from. The branch name in the stash message is only a label.
+
+**To fix it now:**
+- If the pop succeeded, the stash entry has already been dropped. In the wrong worktree, move the changes back with `git stash` and then `git stash pop` in the right worktree. You can also commit them and cherry-pick.
+- If the pop hit conflicts, the entry is kept. Run `git checkout -- .` or `git reset --hard` in the wrong worktree (this discards local changes there), then pop in the correct worktree.
+
+**To avoid it:**
+- Run `git stash list` before popping and pick the entry you want: `git stash pop stash@{N}`.
+- Use `git stash push -m ""desc""` so entries are easy to identify.
+- With worktrees, it's often simpler to skip stash and just commit a WIP on the branch, since each worktree already keeps its own working state.",""
+"22","d02","A Python app's .env file has a real API key, but the app keeps using the placeholder 'your-key-here'. An earlier shell script exported that placeholder. `load_dotenv()` runs at startup. What is going on, and what is the fix?","load_dotenv does not override variables already in the environment, so the exported placeholder wins. Unset it, or call load_dotenv(override=True).","**What's going on:** `load_dotenv()` does **not** override variables that already exist in the process environment (`override=False` by default). Your shell already has `API_KEY=your-key-here` exported from that earlier script, the app inherits it, and the `.env` value is silently skipped.
+
+**Fix (pick one):**
+
+1. **Clear the stale variable** in your shell (best, since it removes the root cause):
+   ```sh
+   unset API_KEY
+   ```
+   Also remove the `export` from the script, or stop `source`-ing it in your shell profile, so it doesn't come back.
+
+2. **Make `.env` take precedence:**
+   ```python
+   load_dotenv(override=True)
+   ```
+   Keep in mind this also overrides values you set on purpose in the environment, such as in CI or prod. Choose this only if `.env` should always win.
+
+To confirm it's the cause, run `echo $API_KEY` in the same shell before you start the app.",""
+"23","c01","```python
+def add(item, bucket=[]):
+    bucket.append(item)
+    return bucket
+```
+Why does the second call `add(2)` return [1, 2] after `add(1)`?","The default list is created once, when the function is defined, so every call shares the same list. Use bucket=None and create a new list inside.","Default argument values are evaluated **once**, when the `def` statement runs, not on each call. So `bucket=[]` creates a single list object stored on the function (`add.__defaults__`), and every call that omits `bucket` reuses and mutates that same list.
+
+- `add(1)` → appends to the shared list → `[1]`
+- `add(2)` → appends to the *same* list → `[1, 2]`
+
+Fix: use `None` as a sentinel and create a fresh list inside the function.
+
+```python
+def add(item, bucket=None):
+    if bucket is None:
+        bucket = []
+    bucket.append(item)
+    return bucket
+```",""
+"24","c04","```js
+async function save(db, row) {
+  db.insert(row);
+  return 'ok';
+}
+```
+`db.insert` returns a promise. Errors from it never reach the caller's catch block. Why?","The promise is not awaited, so save returns before insert settles and the rejection is unhandled. Write await db.insert(row).","Because the promise from `db.insert(row)` is never awaited or returned, so it's detached from `save`'s own promise.
+
+What happens:
+
+1. `save` calls `db.insert(row)`, which starts the async work and returns a promise immediately.
+2. That promise is discarded. `save` moves on and returns `'ok'`, so `save`'s promise resolves with `'ok'` right away.
+3. Later, the insert promise rejects. Nothing is attached to it, so the rejection goes nowhere: it becomes an **unhandled rejection** (a warning in browsers; in Node ≥15 it crashes the process by default).
+
+The caller's `try/catch` (or `.catch`) is attached to `save`'s promise, which already succeeded. A rejection only propagates through a promise chain you connect to, and here there is no connection.
+
+Fix: await it (or return it):
+
+```js
+async function save(db, row) {
+  await db.insert(row);   // rejection now throws here and rejects save()'s promise
+  return 'ok';
+}
+```
+
+Now the caller's `await save(...)` inside `try/catch` will catch the insert error. This bug is easy to catch with lint rules: ESLint's `@typescript-eslint/no-floating-promises` or `require-await` flag it.",""
+"25","d01","In a React table, `{row.corrected && <span>edited</span>}` shows a stray 0 in some rows. The value comes from SQLite. Why, and what is the fix?","SQLite returns 0/1, and React renders the number 0 when the && short-circuits. Coerce it: `{!!row.corrected && <span>edited</span>}`.","**Why:** SQLite has no boolean type, so `corrected` comes back as the integer `0` or `1`. In JSX, `0 && <span/>` evaluates to `0`. React renders numbers, so the `0` shows up. `false`, `null` and `undefined` render nothing, but `0` and `NaN` are rendered.
+
+**Fix:** coerce the value to a boolean before the `&&`:
+
+```jsx
+{!!row.corrected && <span>edited</span>}
+// or
+{row.corrected ? <span>edited</span> : null}
+// or, explicitly
+{row.corrected === 1 && <span>edited</span>}
+```
+
+You can also convert it once at the data layer, for example `corrected: Boolean(r.corrected)` when you map the rows. Then every consumer gets a real boolean.",""
+"26","d04","A Recharts bar chart in a dashboard: bars sometimes stay at zero height in screenshots taken right after load, although the data is there. What fixes it?","The bars animate up from zero and the screenshot catches the animation. Set isAnimationActive={false} on the Bar.","The bars are caught mid-animation. Recharts animates `<Bar>` from height 0 on mount. That animation runs on `requestAnimationFrame`, which is throttled or paused in headless browsers and background tabs. So a screenshot taken right after load can capture the starting state.
+
+**Fix: turn off the animation.**
+
+```jsx
+<Bar dataKey=""value"" isAnimationActive={false} />
+```
+
+You can do this only in screenshot or print mode, e.g. `isAnimationActive={!isSnapshot}`.
+
+**Alternatives if you want to keep the animation:**
+- Wait for it to finish before capturing. The default duration is about 1500 ms, set by `animationDuration`. You can also set a ready flag from `onAnimationEnd` and have the screenshot tool wait for it.
+- Make sure the tab or page is visible or focused during capture so rAF actually runs.
+
+**Related check:** if you use `<ResponsiveContainer>`, it measures its size after mount. Give the parent an explicit height, or use fixed `width`/`height` for snapshots, so the chart doesn't render at 0×0 first.",""
+"27","d08","I ran `git stash` in one worktree, and later `git stash pop` in another worktree of the same repo popped my changes onto the wrong branch. Why?","The stash is a single ref (refs/stash) shared by every worktree of the repository, so pop takes the latest entry wherever you run it.","**Because the stash is shared across all worktrees of a repo.**
+
+## Why it happened
+
+Worktrees share one `.git` directory. Each worktree gets its own `HEAD`, index, and working files, but most refs are common to all of them, and `refs/stash` is one of those shared refs. Only a few refs are per-worktree: `HEAD`, `refs/bisect/*`, `refs/worktree/*`, and `refs/rewritten/*`.
+
+So:
+
+1. `git stash` in worktree A pushed an entry onto the **repo-wide** stash stack.
+2. `git stash pop` in worktree B took the top entry from that same stack. That was your stash from A.
+3. `pop` always applies to whatever is checked out **where you run it**. It doesn't record or restore the branch the stash came from. (The stash message says ""WIP on <branch>"", but that's only a label.)
+
+## Fixing it now
+
+Your changes are now uncommitted modifications in worktree B. To move them back:
+
+```sh
+# in worktree B
+git stash push -m ""moving back to A""     # add -u if there are new untracked files
+
+# in worktree A
+git stash pop
+```
+
+If the pop had conflicts, git keeps the entry in the stash list, so it's still there for you to re-apply in A. If you already dropped it, you can recover it with:
+
+```sh
+git fsck --unreachable | grep commit   # find the dangling stash commit
+git stash apply <sha>
+```
+
+## Avoiding it in the future
+
+- Before popping, run `git stash list` and use a specific entry (`git stash pop stash@{n}`) rather than blindly popping the top one.
+- Name your stashes: `git stash push -m ""worktree-A: feature-x WIP""`.
+- Better still, skip stash when using worktrees. Commit a WIP commit on the branch (`git commit -am wip`, then `git reset HEAD~` later). That keeps the changes tied to the branch and worktree they belong to.
+- Or use `git stash branch <newbranch> stash@{n}`, which creates a branch from the commit the stash was made on and applies it there.",""
+"28","d01","In a React table, `{row.corrected && <span>edited</span>}` shows a stray 0 in some rows. The value comes from SQLite. Why, and what is the fix?","SQLite returns 0/1, and React renders the number 0 when the && short-circuits. Coerce it: `{!!row.corrected && <span>edited</span>}`.","**Why:** SQLite has no boolean type. It stores booleans as integers, so `row.corrected` comes back as `0` or `1`, not `false` or `true`.
+
+`a && b` returns `a` when `a` is falsy. So for uncorrected rows the expression evaluates to the number `0`. React skips `false`, `null`, `undefined` and `true` when rendering, but it renders numbers, including `0`. That is where the stray ""0"" comes from.
+
+**Fix:** make the left side a real boolean.
+
+```jsx
+{!!row.corrected && <span>edited</span>}
+// or
+{row.corrected === 1 && <span>edited</span>}
+// or
+{row.corrected ? <span>edited</span> : null}
+```
+
+**Better fix:** convert the value once, where you read it from the database, so the rest of the app sees a real boolean.
+
+```js
+const rows = dbRows.map(r => ({ ...r, corrected: Boolean(r.corrected) }));
+```
+
+This also protects other spots that might rely on `true`/`false`, such as `=== true` checks, JSON output, or TypeScript types. Some drivers can do this for you. For example, Drizzle has `integer({ mode: 'boolean' })`, and with better-sqlite3 you can do the conversion in your query layer.",""
+"29","c02","In JavaScript, why is `0 == ''` true but `0 === ''` false?","'== coerces both sides to a common type ('' becomes 0); === compares type and value with no conversion.","`==` coerces types before comparing. `===` does not.
+
+**`0 == ''`**: operands differ in type (number vs string). Abstract Equality converts the string to a number: `Number('')` is `0`. Then `0 == 0` gives `true`.
+
+**`0 === ''`**: Strict Equality checks type first. `typeof 0` is `'number'`, `typeof ''` is `'string'`. Types differ, so result is `false` with no conversion.
+
+Same coercion causes other surprises:
+
+```js
+0 == '0'      // true
+'' == '0'     // false  (both strings, compared as strings)
+0 == '\n'     // true   (whitespace-only string -> 0)
+null == 0     // false  (null only == undefined)
+```
+
+Note `==` is not transitive: `0 == ''` and `0 == '0'`, but `'' != '0'`.
+
+Default to `===`. Use `== null` only to match both `null` and `undefined`.",""
+"30","e08","What is a race condition? Give an example.","A bug whose result depends on the timing or order of concurrent operations, for example two requests reading a balance of 100 at the same time and both writing back 100 minus their own withdrawal.","A **race condition** is a bug where a program's correctness depends on the relative timing or interleaving of two or more concurrent operations (threads, processes, requests) that access shared state, and at least one of them writes to it. Because the scheduler can interleave them unpredictably, the result can change from run to run.
+
+## Example: lost updates on a counter
+
+```python
+import threading
+
+counter = 0
+
+def increment():
+    global counter
+    for _ in range(1_000_000):
+        counter += 1   # not atomic!
+
+t1 = threading.Thread(target=increment)
+t2 = threading.Thread(target=increment)
+t1.start(); t2.start()
+t1.join(); t2.join()
+
+print(counter)  # expected 2,000,000 — often prints less
+```
+
+`counter += 1` is really three steps: **read**, **add**, **write**. An unlucky interleaving:
+
+| Step | Thread A | Thread B | `counter` |
+|------|----------|----------|-----------|
+| 1 | read → 5 | | 5 |
+| 2 | | read → 5 | 5 |
+| 3 | write 6 | | 6 |
+| 4 | | write 6 | 6 ← one increment lost |
+
+## Fix: make the critical section atomic
+
+```python
+lock = threading.Lock()
+
+def increment():
+    global counter
+    for _ in range(1_000_000):
+        with lock:
+            counter += 1
+```
+
+Now only one thread can perform the read‑modify‑write at a time.
+
+## Other common forms
+
+- **Check‑then‑act (TOCTOU):** `if not os.path.exists(f): open(f, ""w"")`. Another process can create `f` between the check and the open. Fix: use an atomic operation such as `open(f, ""x"")`.
+- **Bank/inventory double-spend:** two requests both read `balance = 100`, both approve a $100 withdrawal. Fix: DB transactions with row locks, or `UPDATE ... SET balance = balance - 100 WHERE balance >= 100`.
+- **Lazy initialization:** two threads both see `instance is None` and each create a singleton.
+
+**General remedies:** locks/mutexes, atomic operations, transactions, immutable data, or designing so state isn't shared (message passing, single-writer).",""
+"31","c10","Two processes write to the same SQLite file and one keeps getting 'database is locked'. Two practical fixes?","Set PRAGMA busy_timeout=5000 so a writer waits for the lock instead of failing, and turn on WAL so readers do not block the writer. For heavy writes, send all writes through one process.","Two fixes that solve this in practice:
+
+**1. Enable WAL mode**
+
+```sql
+PRAGMA journal_mode=WAL;
+```
+
+In the default rollback-journal mode, a writer blocks readers and readers block the writer. WAL lets readers run alongside a single writer, so most lock contention goes away. You only need to set it once because it persists in the database file. Requirements: all processes must be on the same host, and it won't work over network filesystems like NFS or SMB.
+
+**2. Set a busy timeout so writers wait instead of failing**
+
+```sql
+PRAGMA busy_timeout = 5000;  -- ms, set per connection
+```
+
+Or use your driver's option, e.g. `sqlite3.connect(path, timeout=5)` in Python. Without this, SQLite returns `SQLITE_BUSY` (""database is locked"") as soon as the other process holds the lock. With it, SQLite retries for up to the timeout.
+
+**Use both together.** Also keep write transactions short: commit promptly and don't hold a transaction open while doing slow work. For read-then-write transactions, start them with `BEGIN IMMEDIATE`. A deferred transaction that tries to upgrade from read to write can fail with `SQLITE_BUSY` right away, regardless of the timeout.",""
+"32","e01","What does SQLite's WAL mode change?","Writes go to a separate write-ahead log that is later checkpointed into the database. Readers keep reading while a writer writes, so reads and a write no longer block each other.","SQLite's WAL (Write-Ahead Logging) mode, enabled with `PRAGMA journal_mode=WAL;`, replaces the default rollback journal with a different way of committing changes.
+
+## How it works
+
+- **Rollback journal (default):** Before modifying a page, SQLite copies the *original* page into a `-journal` file, then writes changes directly into the main database file. On a crash, the journal is used to restore the original pages.
+- **WAL mode:** Changes are *appended* to a separate `-wal` file instead, and the main database file stays untouched. A commit is just a record appended to the WAL. Later, a **checkpoint** copies the WAL pages back into the main file (automatically by default once the WAL reaches about 1000 pages).
+
+## What changes in practice
+
+**Concurrency (the main benefit)**
+- Readers don't block writers, and writers don't block readers. Readers see a consistent snapshot as of when their read transaction started, found through a shared-memory index (the `-shm` file).
+- There is still only **one writer at a time**. WAL does not give you concurrent writes.
+
+**Performance**
+- Writes are usually faster: mostly sequential appends and fewer fsyncs. This is especially true with `PRAGMA synchronous=NORMAL`, which is safe against corruption in WAL mode. A power loss might lose the last few commits, but the database stays consistent.
+- Reads can get slightly slower if the WAL grows large, because readers have to check the WAL index for each page.
+
+**Files on disk**
+- You'll see `db-wal` and `db-shm` alongside the database. Committed data can live in the WAL until a checkpoint runs, so **copying only the main `.db` file is not a safe backup**. Use the backup API, `VACUUM INTO`, or checkpoint first.
+
+**Persistence**
+- WAL mode is persistent. It is stored in the database file, so later connections use it automatically.
+
+## Limitations and gotchas
+
+- **No network filesystems.** WAL relies on shared memory, so all processes must be on the same host. Don't use it over NFS or SMB.
+- **Checkpoint starvation:** If there's always an active reader, checkpoints can't complete and the WAL can grow without limit. `PRAGMA wal_checkpoint(TRUNCATE)` or brief gaps between reads fix this.
+- **Very large transactions** perform worse than in rollback mode, because the whole change sits in the WAL.
+- **Read-only media:** Opening a WAL database read-only needs the `-shm` file to exist or be creatable. Newer versions handle this better, but it can still cause trouble.
+- **Atomic commits across `ATTACH`ed databases** are atomic per database, but not across all of them together.
+
+## When to use it
+
+WAL is a good default for most applications with concurrent reads, such as web backends, desktop and mobile apps, and anything with a UI thread that reads while a background thread writes. Stick with rollback mode for databases on network shares, or when you need a single self-contained file at all times.",""
+"33","c07","What is 12:30 am in 24-hour time, and what is wrong with converting hours as `h + 12 if pm else h`?","12:30 am is 00:30. The expression maps 12 pm to 24 and 12 am to 12; use h % 12 + (12 if pm else 0).","**12:30 am = 00:30** in 24-hour time.
+
+**The bug in `h + 12 if pm else h`:** it mishandles hour 12, because on a 12-hour clock ""12"" comes *before* 1 in each half of the day.
+
+| 12-hour | Correct | `h + 12 if pm else h` |
+|---|---|---|
+| 12:30 am | 00:30 | **12:30** ❌ (that's noon) |
+| 1:00 am | 01:00 | 01:00 ✅ |
+| 12:30 pm | 12:30 | **24:30** ❌ (invalid hour) |
+| 1:00 pm | 13:00 | 13:00 ✅ |
+
+So midnight gets mapped to noon, and noon gets mapped to a nonexistent hour 24.
+
+**Fix:** reduce the hour mod 12 first, then add 12 for pm:
+
+```python
+h24 = (h % 12) + (12 if pm else 0)
+```
+
+This sends 12 to 0, so 12 am becomes 0 and 12 pm becomes 12. Every other hour is unchanged.",""
+"34","e09","What does a reverse proxy do in front of an API server?","It receives client requests and forwards them to the API server, and usually also terminates TLS, balances load, caches, rate-limits or checks auth.","Reverse proxy sits between clients and API server. Clients talk only to proxy. Proxy forwards requests to backend, returns responses.
+
+Main jobs:
+
+- **TLS termination.** Proxy handles HTTPS. Backend can speak plain HTTP on private network.
+- **Load balancing.** Spreads requests across multiple API instances. Drops unhealthy ones via health checks.
+- **Hide backend.** Clients never see internal IPs, ports, or server count.
+- **Routing.** Sends `/v1/users` to one service, `/v1/orders` to another. Enables path- or host-based splits.
+- **Rate limiting and access control.** Throttles abusive clients. Blocks by IP. Can check API keys or JWTs before traffic reaches app.
+- **Caching.** Serves repeat GET responses without hitting backend.
+- **Compression.** Gzips or Brotli-compresses responses.
+- **Buffering.** Absorbs slow clients so app workers do not stay tied up.
+- **Request limits.** Caps body size, header size, timeouts.
+- **Observability.** Central access logs, metrics, request IDs.
+- **Zero-downtime deploys.** Shift traffic between old and new versions (blue-green, canary).
+
+Common tools: Nginx, HAProxy, Envoy, Caddy, Traefik. Cloud versions: AWS ALB, Cloudflare, GCP Load Balancer.
+
+One catch: backend sees proxy IP, not client IP. Read real client IP from `X-Forwarded-For` or `Forwarded` header. Trust that header only from your own proxy. Clients can forge it otherwise.",""
+"35","c05","The regex `/<.*>/` on the string `<a><b>` matches the whole string. I wanted just `<a>`. Fix?",".* is greedy. Make it lazy, /<.*?>/, or use /<[^>]*>/.","`.*` is greedy, so it grabs as much as possible. Use a lazy quantifier:
+
+```
+/<.*?>/
+```
+
+Or a negated character class, which is often faster and clearer:
+
+```
+/<[^>]*>/
+```
+
+Both match `<a>`. Add the `g` flag if you want every tag (`<a>`, `<b>`).",""
+"36","e04","What is p95 latency, and why report it instead of the mean?","95% of requests finish within that time. It shows the slow tail that users feel, which a mean hides.","**p95 latency** is the 95th percentile of response times: 95% of requests complete at or below that value, and the slowest 5% take longer.
+
+**Why report it instead of the mean:**
+
+- **Latency distributions are skewed.** Most requests are fast, and a long tail is slow. The mean blends the two and describes neither group well.
+- **The mean hides the tail.** If 95 requests take 10 ms and 5 take 2 s, the mean is about 110 ms. No request actually takes that long, and the 2 s experiences disappear from view.
+- **Tails are what users feel.** One page load can fan out into many backend calls, so a user often waits on the slowest one. A 5% tail at each service adds up to a much larger share of slow page loads.
+- **Better for SLOs and alerting.** A target like ""p95 < 200 ms"" is concrete and tracks the real user experience. The mean can stay flat while the tail gets worse.
+- **Robust to the bulk.** The mean can be pulled around by a few extreme outliers. Percentiles are not.
+
+**In practice**, teams usually report several percentiles together: p50 (the typical request), p95 or p99 (the tail), and sometimes p99.9 or the max for critical paths. When aggregating, compute percentiles from the raw data or a histogram. Averaging percentiles across hosts or time windows gives a wrong result.",""
+"37","c11","`json.dumps({'a': float('nan')})` produces output that another service rejects. Why?","Python writes NaN, which is not valid JSON. Use allow_nan=False to catch it, and send null or a string instead.","Python emits `{""a"": NaN}`, and `NaN` isn't valid JSON. The JSON spec (RFC 8259) has no representation for NaN or Infinity, but Python's `json` module defaults to `allow_nan=True` and writes the JavaScript literals `NaN`, `Infinity`, and `-Infinity`. Strict parsers, such as Go's `encoding/json`, Rust's serde_json, or `JSON.parse` in browsers, reject them.
+
+**Fixes:**
+- Fail fast so you catch it on your side: `json.dumps(obj, allow_nan=False)` raises `ValueError`.
+- Replace the value before serializing, usually with `None` (which becomes `null`):
+  ```python
+  import math
+  v = None if isinstance(x, float) and math.isnan(x) else x
+  ```
+- If both sides agree on a convention, encode it as a string such as `""NaN""`.",""
+"38","e04","What is p95 latency, and why report it instead of the mean?","95% of requests finish within that time. It shows the slow tail that users feel, which a mean hides.","p95 latency: 95% of requests finish at or below this time. Only 5% take longer. Example: p95 = 300 ms means 1 in 20 requests is slower than 300 ms.
+
+Why report it instead of the mean:
+
+1. **Latency distributions are skewed.** Most requests are fast, with a long tail of slow ones. The mean describes neither group.
+2. **The mean hides the tail.** Take 99 requests at 10 ms and 1 at 5 s. The mean is ~60 ms. That looks fine, but one user waited 5 s.
+3. **The mean gets dragged by outliers.** A single 30 s timeout shifts it a lot. Percentiles stay stable and stay interpretable.
+4. **Users feel the tail.** One page load fans out to many backend calls, so it is often as slow as its slowest call. With 20 calls per page, most page loads hit at least one p95-slow call.
+5. **SLOs need a bound.** ""p95 < 200 ms"" is a testable promise about user experience. ""Mean < 200 ms"" promises little.
+
+Practical notes:
+- Report several percentiles together: p50 (typical), p95/p99 (tail), and max.
+- Never average percentiles across hosts or time windows. The result is not a real percentile. Merge histograms instead (HDRHistogram, t-digest, Prometheus histograms).
+- p95 needs enough samples. With 100 requests, it rests on the 5 slowest.",""
+"39","c05","The regex `/<.*>/` on the string `<a><b>` matches the whole string. I wanted just `<a>`. Fix?",".* is greedy. Make it lazy, /<.*?>/, or use /<[^>]*>/.","`.*` is greedy. It grabs as much as possible, then backtracks only to the last `>`. Use a lazy quantifier:
+
+```
+/<.*?>/
+```
+
+Or use a negated class. It is faster and never crosses a `>`:
+
+```
+/<[^>]*>/
+```
+
+Both match `<a>` on `<a><b>`. Add the `g` flag to get `<a>` and `<b>` separately.",""
+"40","c01","```python
+def add(item, bucket=[]):
+    bucket.append(item)
+    return bucket
+```
+Why does the second call `add(2)` return [1, 2] after `add(1)`?","The default list is created once, when the function is defined, so every call shares the same list. Use bucket=None and create a new list inside.","This is Python's **mutable default argument** gotcha.
+
+Default values are evaluated **once**, when the `def` statement runs, not each time the function is called. So `bucket=[]` creates a single list object that is stored on the function (you can see it in `add.__defaults__`). Every call that omits `bucket` gets that same list.
+
+```python
+add(1)   # appends to the shared default list -> [1]
+add(2)   # same list again                    -> [1, 2]
+add.__defaults__  # ([1, 2],)
+```
+
+**Fix:** use `None` as a sentinel and create a fresh list inside the function:
+
+```python
+def add(item, bucket=None):
+    if bucket is None:
+        bucket = []
+    bucket.append(item)
+    return bucket
+```
+
+Now each call without `bucket` gets its own new list: `add(1)` returns `[1]` and `add(2)` returns `[2]`.
+
+The same applies to any mutable default, such as `{}`, `set()`, or custom objects. Immutable defaults like `0`, `""""`, `None`, and tuples are safe because they can't be changed in place.",""
+"41","d05","`curl http://127.0.0.1:5173` gets 'connection refused', but the Vite dev server says it is running on localhost:5173. Why, and how do I fix it?","Vite binds to localhost, which can resolve to the IPv6 address ::1 only. Curl http://localhost:5173, or start Vite with --host 127.0.0.1 (server.host in the config).","Vite bound to IPv6 `::1` only. `127.0.0.1` is IPv4, so nothing listens there.
+
+Node 17+ resolves `localhost` in OS order. On macOS that returns `::1` first. Vite listens on that address alone.
+
+Confirm:
+
+```sh
+lsof -nP -iTCP:5173 -sTCP:LISTEN
+```
+
+Output shows `[::1]:5173`, not `127.0.0.1:5173`.
+
+Pick one fix:
+
+1. Curl the address Vite uses:
+   ```sh
+   curl http://localhost:5173
+   curl http://[::1]:5173
+   ```
+2. Bind Vite to IPv4:
+   ```sh
+   npx vite --host 127.0.0.1
+   ```
+   Or set it in `vite.config.js`:
+   ```js
+   export default defineConfig({
+     server: { host: '127.0.0.1' },
+   })
+   ```
+3. Listen on all interfaces with `--host` or `server.host: true`. This exposes the dev server to your LAN, so use it only on a trusted network.
+
+Option 2 suits tools or proxies hardcoded to `127.0.0.1`.",""
+"42","d06","Our logs contain an API key in plain text. We call a REST API with httpx, passing `?key=...` in the URL, and logging is at INFO. Why does the key leak, and how should it be sent instead?","httpx logs each request URL at INFO, query string included. Send the key in a request header, such as the API's key header or Authorization, instead of the URL.","httpx logs every request at INFO on the `httpx` logger. That line includes the full URL, query string included:
+
+```
+INFO:httpx:HTTP Request: GET https://api.example.com/v1/items?key=sk_live_abc123 ""HTTP/1.1 200 OK""
+```
+
+Your root logger at INFO lets it through. Query strings also leak elsewhere: server access logs, proxies, load balancers, APM traces, and error messages from `raise_for_status()` (the `HTTPStatusError` text contains the URL).
+
+**Treat the key as compromised. Rotate it now, then scrub or expire the existing logs and any log shipping destinations that received them.**
+
+## Fix 1: send key in a header
+
+Check the API docs for the exact header name. Common ones are `Authorization: Bearer ...` and `X-API-Key: ...`.
+
+```python
+import httpx
+
+client = httpx.Client(
+    base_url=""https://api.example.com"",
+    headers={""X-API-Key"": api_key},  # or {""Authorization"": f""Bearer {api_key}""}
+)
+resp = client.get(""/v1/items"")
+```
+
+httpx does not log request headers at INFO. `httpcore` at DEBUG logs header activity, so keep DEBUG off in production.
+
+Mark the header sensitive for HTTP/2 HPACK if you care about compression-side leaks:
+
+```python
+headers={""X-API-Key"": httpx.Headers(...)}  # optional; most setups skip this
+```
+
+## Fix 2: quiet the httpx loggers
+
+Do this even after moving to headers. It is defense in depth.
+
+```python
+import logging
+logging.getLogger(""httpx"").setLevel(logging.WARNING)
+logging.getLogger(""httpcore"").setLevel(logging.WARNING)
+```
+
+## If the API only accepts `?key=`
+
+Keep it in `params=`, not baked into the URL string. Silence the `httpx` logger as above. Also redact before logging any exception:
+
+```python
+try:
+    resp.raise_for_status()
+except httpx.HTTPStatusError as e:
+    url = e.request.url.copy_remove_param(""key"")
+    log.error(""API error %s on %s"", e.response.status_code, url)
+```
+
+Also check your own code for `log.info(resp.url)` or `log.info(request)` calls. They leak the same way.",""
+"43","d03","A FastAPI app passes `lifespan=` to `FastAPI()` to warm a cache, and also registers `@app.on_event(""startup"")` to call `init_db()`. The tables are never created. Why, and what is the fix?","When a lifespan is passed, FastAPI does not run on_event startup handlers. Call init_db() inside the lifespan, before the yield.","**Why:** Starlette's router runs *either* the `lifespan` context manager *or* the legacy `on_startup`/`on_shutdown` handlers, never both. When you pass `lifespan=` to `FastAPI()`, every `@app.on_event(""startup"")` handler is silently skipped, so `init_db()` never runs. `on_event` is also deprecated. Newer Starlette versions warn or raise when you mix the two styles, but older ones just ignore the handlers.
+
+**Fix:** Move all startup and shutdown work into the lifespan and delete the `on_event` decorator:
+
+```python
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # startup
+    init_db()            # create tables first
+    await warm_cache()   # then warm the cache (may depend on the DB)
+    yield
+    # shutdown
+    await close_cache()  # optional cleanup
+
+app = FastAPI(lifespan=lifespan)
+```
+
+Notes:
+- Put `init_db()` before the cache warm-up if the cache reads from the DB.
+- If `init_db()` is synchronous and slow, you can call it via `await anyio.to_thread.run_sync(init_db)` so it doesn't block the event loop.
+- In tests, lifespan only runs when `TestClient` is used as a context manager (`with TestClient(app) as client:`). Otherwise the tables won't be created there either.",""
+"44","e07","Why does a 4-bit quantised model use less memory, and what can it cost?","Each weight is stored in 4 bits instead of 16, so the weights take about a quarter of the memory. It can cost some accuracy or output quality.","**Why less memory:** Each weight is stored in 4 bits instead of 16 (FP16/BF16) or 32 (FP32). That makes the weights about 4× smaller than FP16 and 8× smaller than FP32. For example, a 7B-parameter model drops from about 14 GB to about 3.5–4 GB. The small extra is the per-group scale and zero-point values needed to map the integers back to real numbers.
+
+**What it can cost:**
+- **Accuracy/quality loss:** Only 16 distinct values fit in each group, so rounding error builds up. This shows up as higher perplexity, worse reasoning, math and code, and more errors on long or rare-token outputs. Small models are hurt more than large ones.
+- **Outlier sensitivity:** A few large-magnitude weights or activations stretch the quantization range and crush precision for the rest. Methods like GPTQ, AWQ and mixed-precision outlier handling exist to reduce this.
+- **Compute overhead:** Weights must be dequantized on the fly, unless the hardware has native INT4 kernels. That can make throughput no better, or even worse, despite the memory savings. Gains are biggest when inference is memory-bandwidth-bound, as in small-batch decoding.
+- **Calibration/tooling effort:** Good results often need calibration data and specific formats (GGUF, GPTQ, AWQ) or kernels. Fine-tuning a quantized model directly is limited; QLoRA-style adapters are the usual workaround.
+- **Partial savings:** Activations and the KV cache are often still in higher precision, so total memory doesn't shrink by the full 4×.",""
+"45","c10","Two processes write to the same SQLite file and one keeps getting 'database is locked'. Two practical fixes?","Set PRAGMA busy_timeout=5000 so a writer waits for the lock instead of failing, and turn on WAL so readers do not block the writer. For heavy writes, send all writes through one process.","1. **Enable WAL mode** – `PRAGMA journal_mode=WAL;` (run once; it persists in the file). Readers no longer block the writer and vice versa, so most lock contention disappears. Only one writer can still run at a time.
+
+2. **Set a busy timeout** – e.g. `PRAGMA busy_timeout=5000;` or `sqlite3.connect(path, timeout=5)` in Python. SQLite then waits and retries for up to that many milliseconds instead of failing immediately with ""database is locked"".
+
+Also keep write transactions short and commit promptly. For write-heavy transactions, use `BEGIN IMMEDIATE` so the lock is taken up front. Otherwise a read-then-upgrade deadlock can fail right away without waiting for the timeout.",""
+"46","e05","What is prompt-prefix caching in LLM APIs, and when does it save money?","The provider reuses the processed state of a prompt's unchanged opening part, such as the system prompt and context. It saves cost and latency when many calls share the same long prefix.","Prefix caching reuses already-computed work for the start of a prompt. Provider stores the KV attention state for a prompt prefix. Next request with an identical prefix skips recomputing it. You pay a reduced rate for those cached input tokens, and time-to-first-token drops.
+
+**How it works**
+
+- Match is exact and token-level from position 0. One changed character ends the cached part; everything after it bills at full price.
+- Cache lives briefly. Typical TTL is minutes, refreshed on each hit. Some providers sell longer TTL.
+- Minimum prefix size applies, often around 1024 tokens.
+- Output tokens never get a discount. Only input tokens do.
+
+**Provider styles** (check current pricing pages; rates change)
+
+- **Anthropic:** explicit `cache_control` breakpoints. Cache write costs more than base input (about 1.25x for 5-min TTL, about 2x for 1-hour). Cache read costs about 0.1x.
+- **OpenAI:** automatic, no flag needed. Cached input gets a discount, no write surcharge.
+- **Google Gemini:** implicit caching is automatic. Explicit context caching adds a per-hour storage fee.
+
+**When it saves money**
+
+- Large static prefix reused many times: long system prompt, tool definitions, few-shot examples, big document or codebase in context.
+- Multi-turn chat and agent loops. Each turn resends the whole history, so the prior turns are a cached prefix.
+- Many questions against the same document (RAG over a fixed corpus, contract Q&A).
+- Requests arrive within the TTL. Steady traffic keeps the cache warm.
+
+**When it does not**
+
+- Prefix changes every call. Common culprits: timestamp, request ID, or user name near the top of the system prompt.
+- Small prompts below the minimum, or prompts where output dominates cost.
+- Rare traffic. Cache expires between calls, so you pay write surcharge (where one exists) with no reads.
+- With a write surcharge, break-even needs roughly 1 read per write. With Anthropic's 5-min rates: 1.25 + 0.1 = 1.35 for two uses versus 2.0 uncached.
+
+**Design rules**
+
+1. Put static content first: tools, system prompt, documents.
+2. Put variable content last: user query, timestamps, per-user data.
+3. Keep tool and JSON key order deterministic. Reordering breaks the match.
+4. Check usage fields (`cache_read_input_tokens`, `cached_tokens`) to confirm hits.",""
+"47","c08","How do I see which commit last changed line 40 of app.py?","git blame -L 40,40 app.py, or git log -L 40,40:app.py for the full history of that line.","```sh
+git blame -L 40,40 app.py
+```
+
+This shows the commit hash, author, date, and the line's content. To see the full commit, run `git show <hash>`.
+
+If the line was moved or copied from elsewhere, add `-C` to trace it to its origin. To see every commit that touched the line, use `git log -L 40,40:app.py`.
+
+(Note: the current directory isn't a git repo, so run this inside your project's repo.)",""
+"48","c07","What is 12:30 am in 24-hour time, and what is wrong with converting hours as `h + 12 if pm else h`?","12:30 am is 00:30. The expression maps 12 pm to 24 and 12 am to 12; use h % 12 + (12 if pm else 0).","**12:30 am = 00:30.**
+
+The bug in `h + 12 if pm else h` is that it mishandles hour 12:
+- **12 am** → stays `12`, but should be `0` (midnight).
+- **12 pm** → becomes `24`, but should stay `12` (noon).
+
+Correct version:
+
+```python
+h24 = h % 12 + (12 if pm else 0)
+```",""
+"49","c06","In Python, `fs = [lambda: i for i in range(3)]` and then `[f() for f in fs]` gives [2, 2, 2]. Why, and how do I get [0, 1, 2]?","Closures look up i when they are called, after the loop ends (late binding). Bind it now with a default argument: lambda i=i: i.","**Why:** Python closures use *late binding*. Each lambda captures the variable `i` itself, not its value at creation time. The lookup happens when the lambda is *called*. By then the comprehension has finished and `i` is `2`, so all three lambdas see `2`.
+
+(The comprehension has its own scope, so this isn't about `i` leaking. All three lambdas share the one `i` cell in that scope.)
+
+**Fixes:**
+
+1. **Default argument** (the common idiom). Defaults are evaluated when the function is defined:
+   ```python
+   fs = [lambda i=i: i for i in range(3)]
+   ```
+   Downside: callers could accidentally pass an argument and override `i`.
+
+2. **`functools.partial`**, which binds the value right away:
+   ```python
+   from functools import partial
+   fs = [partial(lambda i: i, i) for i in range(3)]
+   ```
+
+3. **Factory function**, which gives each closure its own scope:
+   ```python
+   def make(i):
+       return lambda: i
+   fs = [make(i) for i in range(3)]
+   ```
+
+Each of these gives `[f() for f in fs] == [0, 1, 2]`. Option 3 is the cleanest if the API matters. Option 1 is fine for quick code.",""
+"50","e10","Why pin a third-party dependency to a full commit SHA rather than a tag or a branch?","A SHA names exactly one immutable snapshot; a tag or a branch can be moved to different code later, including malicious code.","SHA immutable. Tags and branches mutable. Pin to SHA gives exact, verifiable code every build.
+
+**Why branch bad:** branch moves every push. Same ref, different code tomorrow. Builds not reproducible.
+
+**Why tag bad:** tag is a movable pointer. Maintainer (or attacker with repo write access) can delete and re-push tag to new commit. Your pin silently changes. Real case: `tj-actions/changed-files` compromise, March 2025. Attacker repointed many version tags to malicious commit. Every workflow pinned by tag pulled it. SHA-pinned workflows safe.
+
+**What SHA gives:**
+- Content-addressed. Hash derives from tree plus history. Changing code changes hash.
+- Reproducible builds. Same input, same output, any date.
+- Supply-chain defense. Upstream compromise not reach you until you bump pin.
+- Audit trail. Reviewed code equals run code.
+
+**Use full 40-char SHA, not short.** Short SHA can collide. Attacker can brute-force a fork commit matching a 7-char prefix. Some platforms also resolve fork commits through parent repo.
+
+**Cost:** no automatic security fixes. Mitigate:
+- Add tag as comment: `uses: actions/checkout@<sha> # v4.2.2`.
+- Let Dependabot or Renovate bump SHA via PR. Both understand the comment convention.
+- Review diff before merge.
+
+**Caveat:** SHA pins source only. Dependency can still fetch mutable things at runtime (`latest` Docker image, unpinned script download). Pin those too, e.g. image digest `@sha256:...`.",""
+"51","c09","A payment POST is retried after a client timeout and the customer is charged twice. What standard pattern prevents this?","An idempotency key: the client sends a unique key per payment and the server returns the stored result for a repeated key.","**Idempotency keys.**
+
+The client generates a unique key (e.g. a UUID) once per logical payment attempt and sends it with the request, typically in an `Idempotency-Key` header. On a timeout, it retries with the **same** key.
+
+The server does this:
+
+1. **Look up the key** before processing.
+   - If it's new, record it atomically (e.g. a unique constraint or `INSERT ... ON CONFLICT`) with status `in_progress`, then process the charge.
+   - If it exists and is completed, return the **stored original response** without charging again.
+   - If it exists and is still in progress, return `409 Conflict`, or wait until it finishes.
+2. **Store the result** (status code and body) against the key once processing finishes.
+3. **Scope and validate the key.** Tie it to the merchant/user. If the same key arrives with a different request body, reject it with `422`. That catches client bugs.
+4. **Expire keys** after a retention window. Stripe uses about 24 hours.
+
+Things that make it robust:
+
+- **Atomicity.** Write the key record and the charge in the same transaction, or use a state machine with recovery points. Otherwise a crash between ""charged"" and ""recorded"" breaks the guarantee.
+- **Propagate downstream.** Pass the key (or one derived from it) to the payment processor too, so its side is also deduplicated.
+- **Generate the key once, client-side.** It must be created before the first attempt and reused on every retry. Never generate a fresh key per retry.
+
+This is the pattern Stripe, Adyen, PayPal and others use. There's also an IETF draft standardizing the `Idempotency-Key` header. Pair it with retries that use exponential backoff and jitter.",""
+"52","e02","What does `git worktree` give you over a second clone of the same repo?","Extra checkouts that share one repository: the same objects, refs and history, with no second download or fetch to keep in sync.","**Worktree = extra working directories sharing one `.git`.** A second clone duplicates everything and syncs only through push/fetch.
+
+**Gains over second clone:**
+
+- **One object store.** No second copy of history on disk. No second network fetch. Big repo? Worktree creates in seconds.
+- **Shared refs.** Commit in worktree A, and the branch tip is visible in worktree B at once. No push, no fetch, no remote round-trip.
+- **One fetch serves all.** `git fetch` in any worktree updates remote-tracking refs for every worktree.
+- **Shared config, remotes, hooks.** Set once in `.git/config`. A clone needs each one set again.
+- **Branch lock.** Git refuses to check out the same branch in two worktrees. This stops two copies of a branch silently diverging. Override with `--force` only if you know why.
+- **Central bookkeeping.** `git worktree list` shows every checkout. `git worktree remove` and `git worktree prune` clean up. Stray clones have no such registry.
+- **Cheap throwaway checkouts.** Good for reviewing a PR, running a long test on another branch, or hotfixing without stashing current work.
+
+```sh
+git worktree add ../hotfix -b hotfix/123 origin/main
+git worktree list
+git worktree remove ../hotfix
+```
+
+**Costs:**
+
+- Shared state cuts both ways. `git gc`, a branch delete, or a bad `reset` of a shared ref affects every worktree.
+- Stash and reflog of shared refs are shared too. Each worktree keeps only its own `HEAD`, index, and per-worktree refs.
+- Worktree `.git` is a file, not a directory. Some old tools and scripts break on that.
+- Submodules work but stay rough. Each worktree needs its own `git submodule update`.
+- Delete the main repo and every linked worktree breaks.
+
+**Pick clone instead** when you need full isolation. Examples: testing a different remote setup, different `.git/config`, or experiments that rewrite history you don't want leaking.",""
+"53","e06","What is an idempotent HTTP method? Name two.","One where repeating the same request leaves the server in the same state as sending it once. GET, PUT and DELETE are idempotent.","An idempotent HTTP method is one where making the same request multiple times has the same effect on the server as making it once.
+
+Two examples: **PUT** and **DELETE**. GET, HEAD, and OPTIONS are also idempotent; POST is not.",""
+"54","e10","Why pin a third-party dependency to a full commit SHA rather than a tag or a branch?","A SHA names exactly one immutable snapshot; a tag or a branch can be moved to different code later, including malicious code.","A full commit SHA is the only reference that is **immutable and content-addressed**:
+
+- **Branches move.** Every push changes what you get, so builds aren't reproducible and you silently pick up untested (or malicious) changes.
+- **Tags can be moved or deleted.** A maintainer, or an attacker who compromises their account, can force-push a tag to point at different code. This is the classic supply-chain attack vector (e.g., the `tj-actions/changed-files` GitHub Action compromise retargeted existing version tags).
+- **A SHA identifies exact content.** It's a cryptographic hash of the tree and history, so the code can't change without the SHA changing. You get reproducible builds and a precise audit target.
+
+**Trade-offs:** SHAs aren't human-readable and don't auto-update. Mitigate by adding a comment with the version (`@a1b2c3... # v4.2.0`) and using Dependabot or Renovate to propose SHA bumps you can review.
+
+Use the full 40-character SHA, not a short one. Short SHAs can be ambiguous or collide.",""
+"55","e01","What does SQLite's WAL mode change?","Writes go to a separate write-ahead log that is later checkpointed into the database. Readers keep reading while a writer writes, so reads and a write no longer block each other.","WAL flips write path. Default rollback journal copies old pages to `-journal`, then writes changes into DB file. WAL leaves DB file alone and appends changes to `-wal` file. Checkpoint later copies them back.
+
+**What changes:**
+
+- **Concurrency.** Readers no longer block writer. Writer no longer blocks readers. Each reader sees snapshot as of its transaction start. Still only one writer at a time.
+- **Write speed.** Commit is sequential append, usually one fsync. Often faster, especially many small transactions. `synchronous=NORMAL` is safe from corruption in WAL. Power loss may drop the last commits, but DB stays consistent.
+- **Extra files.** `db-wal` holds pending changes. `db-shm` is shared-memory index into WAL. Both live beside DB. Copying only `.db` while open can lose committed data. Use `VACUUM INTO` or backup API.
+- **Checkpointing.** Auto checkpoint at 1000 pages by default (`wal_autocheckpoint`). Long-running reader can block checkpoint from finishing, so WAL grows unbounded. Manual: `PRAGMA wal_checkpoint(TRUNCATE);`.
+- **Reads.** Reader checks WAL index before DB file. Slightly slower reads if WAL large.
+- **Persistence.** Mode sticks in DB file. Set once: `PRAGMA journal_mode=WAL;`. Rollback modes reset per connection.
+
+**Limits:**
+
+- No network filesystems (NFS, SMB). Shared memory needs all processes on same host.
+- Read-only media needs `-shm` writable, or `immutable=1` / pre-existing files. Since 3.22 read-only works if `-shm` and `-wal` exist.
+- Very large transactions (hundreds of MB) can be slower than rollback journal.
+- `ATTACH`ed DBs: multi-DB transactions atomic per file, not across files.
+
+Good default for most apps with concurrent reads. Rollback journal still fits network shares or single-process, read-mostly files shipped as one artifact.",""
+"56","e08","What is a race condition? Give an example.","A bug whose result depends on the timing or order of concurrent operations, for example two requests reading a balance of 100 at the same time and both writing back 100 minus their own withdrawal.","Race condition: result depends on timing of concurrent operations on shared state. Two threads read-modify-write same data without sync, so updates interleave and get lost.
+
+Example: two threads increment shared counter.
+
+```python
+import threading
+
+counter = 0
+
+def work():
+    global counter
+    for _ in range(1_000_000):
+        counter += 1  # read, add, write: not atomic
+
+t1 = threading.Thread(target=work)
+t2 = threading.Thread(target=work)
+t1.start(); t2.start()
+t1.join(); t2.join()
+print(counter)  # expected 2000000, often less
+```
+
+Bad interleave:
+
+1. Thread A reads `counter` = 5.
+2. Thread B reads `counter` = 5.
+3. Thread A writes 6.
+4. Thread B writes 6.
+
+Two increments ran, but only one counted.
+
+Fix: make read-modify-write atomic with a lock.
+
+```python
+lock = threading.Lock()
+
+def work():
+    global counter
+    for _ in range(1_000_000):
+        with lock:
+            counter += 1
+```
+
+Other common forms:
+- **Check-then-act (TOCTOU):** `if not os.path.exists(p): open(p, ""w"")`. Another process can create `p` between check and open. Fix: `open(p, ""x"")`.
+- **DB double-spend:** two requests read balance 100, both withdraw 100. Fix: transaction with `SELECT ... FOR UPDATE` or atomic `UPDATE ... WHERE balance >= 100`.
+
+Hard to debug: timing-dependent, so bug may not reproduce on every run.",""
+"57","d10","A FastAPI app runs under `uvicorn --reload`. A module-level client reads its settings once from `settings.yaml` at import. I edited `settings.yaml`, but requests still use the old settings. Why, and what is the fix?","By default --reload only watches .py files, so editing the YAML does not trigger a reload and the client keeps its old settings. Restart the server, or, with watchfiles installed, add --reload-include '*.yaml'.","**Why:** `uvicorn --reload` only watches `*.py` files by default. Editing `settings.yaml` doesn't trigger a restart, so the worker process keeps the module that was already imported. The client read the YAML once at import time, so it still holds the old values in memory.
+
+**Fix:** Tell the reloader to watch YAML too:
+
+```bash
+uvicorn app.main:app --reload --reload-include '*.yaml'
+```
+
+- `--reload-include` needs `watchfiles` installed (`pip install watchfiles` or `uvicorn[standard]`).
+- If `settings.yaml` is outside the watched directory, also add `--reload-dir path/to/config`.
+
+**Alternatives:**
+- Restart uvicorn manually after config edits.
+- If settings must change at runtime in production (where `--reload` isn't used), stop reading them at import. Load them lazily, for example through a dependency that re-reads the file when its mtime changes, or add an explicit reload hook that rebuilds the client.",""
+"58","c07","What is 12:30 am in 24-hour time, and what is wrong with converting hours as `h + 12 if pm else h`?","12:30 am is 00:30. The expression maps 12 pm to 24 and 12 am to 12; use h % 12 + (12 if pm else 0).","**12:30 am = 00:30.**
+
+`h + 12 if pm else h` breaks on hour 12, which belongs to the *opposite* half:
+
+- `12 am` gives `12`. Should be `0` (midnight).
+- `12 pm` gives `24`. Should be `12` (noon).
+
+Hours 1–11 convert correctly.
+
+Fix: wrap 12 to 0 first, then add the offset.
+
+```python
+h24 = h % 12 + (12 if pm else 0)
+```
+
+Check: `12 am` gives `0`, `12 pm` gives `12`, `1 pm` gives `13`, `11 am` gives `11`.",""
+"59","d12","This pagination drops the last item of every page:
+```python
+def page(items, n, size):
+    return items[n*size : n*size + size - 1]
+```
+Fix it.","Slice ends are exclusive, so drop the - 1: return items[n*size : n*size + size].","Python slice ends are already exclusive, so the `- 1` cuts off the last item:
+
+```python
+def page(items, n, size):
+    return items[n*size : (n+1)*size]
+```",""
+"60","c12","My shell script has `set -e`, but it keeps going when `cmd` fails in `cmd | grep x`. Why, and what is the fix?","A pipeline's status is the last command's (grep), so cmd's failure is hidden. Add set -o pipefail.","**Why:** A pipeline's exit status is the exit status of its **last** command only. In `cmd | grep x`, if `grep` succeeds, the pipeline succeeds, and `set -e` never sees `cmd`'s failure.
+
+**Fix:** Enable `pipefail`, so the pipeline fails if *any* command in it fails:
+
+```sh
+set -eo pipefail
+```
+
+Caveats:
+- `pipefail` works in bash, zsh, ksh, and is in POSIX as of 2024, but older `dash`/`sh` may not support it. Use a `#!/usr/bin/env bash` shebang to be safe.
+- With `pipefail`, `grep` finding no match (exit 1) also fails the pipeline. If that's acceptable, use `cmd | { grep x || true; }`.
+- Watch for SIGPIPE: in `cmd | head -1`, `cmd` may exit 141 when `head` closes the pipe early, which now counts as a failure.",""
+"61","e03","Explain precision and recall for a fraud flag.","Precision: of the transactions we flagged, how many were really fraud. Recall: of all real fraud, how many we flagged.","## Precision and recall for a fraud flag
+
+Picture a model that flags transactions as ""fraud."" Every transaction falls into one of four buckets:
+
+| | Actually fraud | Actually legit |
+|---|---|---|
+| **Flagged** | True Positive (TP) | False Positive (FP) |
+| **Not flagged** | False Negative (FN) | True Negative (TN) |
+
+### Precision: ""When we flag, how often are we right?""
+
+```
+Precision = TP / (TP + FP)
+```
+
+If you flag 100 transactions and 20 are really fraud, precision is **20%**. The other 80 are legitimate customers who got blocked, sent a verification text, or put in a reviewer's queue.
+
+**Low precision costs you:** annoyed customers, abandoned checkouts, analyst time spent on false alarms, and ""alert fatigue,"" where reviewers start rubber-stamping flags.
+
+### Recall: ""Of all the fraud, how much did we catch?""
+
+```
+Recall = TP / (TP + FN)
+```
+
+If 50 fraudulent transactions happened and you flagged 20 of them, recall is **40%**. The other 30 went through.
+
+**Low recall costs you:** direct losses, chargebacks, and regulatory or reputational exposure.
+
+### The trade-off
+
+Most models output a score, and you choose a threshold:
+
+- **Lower the threshold** → you flag more → recall goes up, precision goes down.
+- **Raise the threshold** → you flag less → precision goes up, recall goes down.
+
+### Why accuracy misleads here
+
+Fraud is rare, often under 0.1% of transactions. A model that **never flags anything** has 99.9% accuracy but 0% recall. That's why fraud teams look at precision and recall (or the PR curve and PR-AUC) and not accuracy.
+
+### Choosing the threshold in practice
+
+Base it on costs, not a default of 0.5:
+
+- **Cost of a missed fraud** (FN): the average loss plus chargeback fees.
+- **Cost of a false alarm** (FP): review time, customer friction, lost sales.
+- **Capacity:** if analysts can review 500 cases a day, the threshold is effectively ""the top 500 scores."" Precision at that cutoff (precision@k) becomes the key number.
+
+A common setup uses tiers: a very high score triggers an auto-block (high precision), a medium score goes to step-up authentication or manual review (catches more and improves recall), and a low score is allowed through.
+
+**Example:** 1,000,000 transactions, 1,000 of them fraud. The model flags 2,000, and 800 of those are fraud.
+- Precision = 800 / 2,000 = **40%**
+- Recall = 800 / 1,000 = **80%**
+- Result: 1,200 legitimate customers were inconvenienced, and 200 frauds slipped through.
+
+**F1** (the harmonic mean of precision and recall) gives you one summary number, but it weights the two equally. In fraud they rarely matter equally, so decide based on the actual dollar costs.",""
+"62","d11","A model's tool call returns `amount=""500""` and our check `args.amount === 500` fails. Why, and what is a safe fix in JavaScript?","The value is the string ""500"", and === does not convert types. Convert first: Number(args.amount) === 500, after checking it is numeric.","`args.amount` is the string `""500""`, not the number `500`. `===` does not coerce types, so `""500"" === 500` is `false`. Models emit tool arguments as JSON text. Even with a schema, a model can quote a number.
+
+**Do not** switch to `==`. It also accepts `""500 ""`, `""0x1F4""`, `[500]`, and `""5e2""`.
+
+**Do not** use `parseInt`/`parseFloat` alone. They accept garbage: `parseInt(""500abc"")` returns `500`, and `parseFloat(""1e3"")` returns `1000`.
+
+Safe fix: parse strictly, validate, then compare.
+
+```js
+function toAmount(v) {
+  if (typeof v === ""number"") return Number.isFinite(v) ? v : null;
+  if (typeof v === ""string"" && /^-?\d+(\.\d+)?$/.test(v.trim())) {
+    return Number(v.trim());
+  }
+  return null; // reject everything else
+}
+
+const amount = toAmount(args.amount);
+if (amount === null) throw new Error(`invalid amount: ${JSON.stringify(args.amount)}`);
+if (amount === 500) { /* ... */ }
+```
+
+Why not bare `Number(v)`: `Number("""")` and `Number("" "")` return `0`. `Number(null)` returns `0`. `Number(true)` returns `1`.
+
+Better at scale: validate the whole args object at the boundary with a schema.
+
+```js
+import { z } from ""zod"";
+
+const Args = z.object({
+  amount: z.union([
+    z.number(),
+    z.string().regex(/^-?\d+(\.\d+)?$/).transform(Number),
+  ]).pipe(z.number().finite().nonnegative()),
+});
+
+const args = Args.parse(rawArgs); // throws on bad input
+```
+
+Also declare `""amount"": { ""type"": ""number"" }` in the tool's JSON schema. This lowers how often models quote numbers, but does not guarantee it, so keep the validation. Money: use integer cents or a decimal library, because floats round, e.g. `0.1 + 0.2 !== 0.3`.",""
+"63","c10","Two processes write to the same SQLite file and one keeps getting 'database is locked'. Two practical fixes?","Set PRAGMA busy_timeout=5000 so a writer waits for the lock instead of failing, and turn on WAL so readers do not block the writer. For heavy writes, send all writes through one process.","**1. Set a busy timeout.** SQLite fails at once on lock contention by default. A timeout makes it retry for N ms before it raises `database is locked`.
+
+```python
+conn = sqlite3.connect(""app.db"", timeout=10)   # Python: seconds
+```
+```sql
+PRAGMA busy_timeout = 10000;  -- ms, set per connection
+```
+
+**2. Switch to WAL mode.** Readers stop blocking the writer, and the writer stops blocking readers. Writes still serialize, so keep the busy timeout too.
+
+```sql
+PRAGMA journal_mode = WAL;  -- persistent, set once on the file
+```
+
+WAL has limits. It does not work over network filesystems (NFS/SMB). It also creates `-wal` and `-shm` sidecar files next to the DB.
+
+Also keep write transactions short, and commit promptly. A connection holding an open transaction keeps the lock. In Python, implicit transactions often stay open after a `SELECT`-then-`INSERT` until `commit()`. For read-then-write logic, use `BEGIN IMMEDIATE`: it takes the write lock up front and avoids mid-transaction upgrade deadlocks. The busy timeout cannot resolve those deadlocks.",""
+"64","d03","A FastAPI app passes `lifespan=` to `FastAPI()` to warm a cache, and also registers `@app.on_event(""startup"")` to call `init_db()`. The tables are never created. Why, and what is the fix?","When a lifespan is passed, FastAPI does not run on_event startup handlers. Call init_db() inside the lifespan, before the yield.","**Why:** When you pass `lifespan=` to `FastAPI()`, that function replaces the default lifespan handler. The default handler is the only thing that runs the `on_startup`/`on_shutdown` lists that `@app.on_event(...)` adds to. So your `startup` handler is registered but never called, and `init_db()` never runs. Starlette doesn't raise an error or warning; it just skips them.
+
+**Fix:** Put all startup and shutdown logic in the lifespan function and remove the `on_event` handlers (they are deprecated anyway):
+
+```python
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()            # create tables first
+    await warm_cache()   # then warm the cache
+    yield
+    # shutdown/cleanup here
+
+app = FastAPI(lifespan=lifespan)
+```
+
+Order matters if the cache warm-up reads from the DB, so call `init_db()` before it.",""
+"65","c09","A payment POST is retried after a client timeout and the customer is charged twice. What standard pattern prevents this?","An idempotency key: the client sends a unique key per payment and the server returns the stored result for a repeated key.","**Idempotency keys.**
+
+- The client generates a unique key (e.g., a UUID) once per logical payment and sends it with the request (commonly an `Idempotency-Key` header). Retries reuse the same key.
+- The server stores the key, ideally with a hash of the request, and the result it produced. The insert happens atomically, using a unique constraint or lock, before or alongside the charge.
+- When a request arrives with a key the server has seen:
+  - If the first attempt finished, return the stored response and don't charge again.
+  - If it's still in progress, return a 409 or have the client retry later.
+  - If the same key comes with a different payload, reject it with a 422.
+- Keys expire after a retention window, such as 24 hours.
+
+This is the pattern Stripe and other payment providers use. It makes POST safely retryable, so the system behaves as ""exactly-once"" even though delivery is ""at-least-once.""",""
+"66","d03","A FastAPI app passes `lifespan=` to `FastAPI()` to warm a cache, and also registers `@app.on_event(""startup"")` to call `init_db()`. The tables are never created. Why, and what is the fix?","When a lifespan is passed, FastAPI does not run on_event startup handlers. Call init_db() inside the lifespan, before the yield.","**Cause:** passing `lifespan=` replaces Starlette's default lifespan handler, and only that default handler runs `on_event(""startup"")` hooks. With a custom lifespan, your `@app.on_event(""startup"")` function never runs, so `init_db()` never runs. FastAPI docs state it directly: use lifespan or events, not both. `on_event` is also deprecated.
+
+**Fix:** move `init_db()` into the lifespan, before `yield`, and delete the `on_event` handler.
+
+```python
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()          # create tables first (await it if async)
+    await warm_cache() # then warm cache
+    yield
+    # shutdown cleanup here
+
+app = FastAPI(lifespan=lifespan)
+```
+
+Order matters. If the cache warm reads from the DB, `init_db()` must run first. If `init_db()` is sync and slow, run it with `await anyio.to_thread.run_sync(init_db)` so it does not block the event loop.",""
+"67","c06","In Python, `fs = [lambda: i for i in range(3)]` and then `[f() for f in fs]` gives [2, 2, 2]. Why, and how do I get [0, 1, 2]?","Closures look up i when they are called, after the loop ends (late binding). Bind it now with a default argument: lambda i=i: i.","**Why:** Closures capture *variables*, not values (late binding). All three lambdas refer to the same `i` in the comprehension's scope, and it's looked up when the lambda is *called*. By then the loop has finished and `i == 2`.
+
+**Fixes:**
+
+1. Default argument (evaluated at definition time):
+   ```python
+   fs = [lambda i=i: i for i in range(3)]
+   ```
+
+2. `functools.partial`:
+   ```python
+   from functools import partial
+   fs = [partial(lambda x: x, i) for i in range(3)]
+   ```
+
+3. A factory function, which creates a new scope per call:
+   ```python
+   def make(x):
+       return lambda: x
+   fs = [make(i) for i in range(3)]
+   ```
+
+Each gives `[0, 1, 2]`. The default-arg trick is the most common. The factory version is cleaner if you don't want an overridable parameter.",""
+"68","c04","```js
+async function save(db, row) {
+  db.insert(row);
+  return 'ok';
+}
+```
+`db.insert` returns a promise. Errors from it never reach the caller's catch block. Why?","The promise is not awaited, so save returns before insert settles and the rejection is unhandled. Write await db.insert(row).","Because the promise from `db.insert(row)` is never awaited or returned. `save` doesn't wait for it: it resolves `'ok'` right away. If the insert later rejects, that rejection belongs to a promise nobody is attached to. It surfaces as an `unhandledRejection` instead of propagating through `save`'s returned promise, so the caller's `try/catch` (or `.catch`) never sees it.
+
+Fix:
+
+```js
+async function save(db, row) {
+  await db.insert(row);
+  return 'ok';
+}
+```
+
+Now a rejection from `insert` throws inside `save`, which rejects `save`'s promise. That reaches the caller's catch, as long as the caller also `await`s `save(...)`.",""
+"69","e03","Explain precision and recall for a fraud flag.","Precision: of the transactions we flagged, how many were really fraud. Recall: of all real fraud, how many we flagged.","**Precision**: of the transactions you flagged as fraud, how many actually were fraud?
+`precision = true frauds flagged / all flagged`
+Low precision means lots of false alarms: legit customers get blocked, and analysts waste time on reviews.
+
+**Recall**: of all the actual fraud, how much did you catch?
+`recall = true frauds flagged / all actual frauds`
+Low recall means fraud slips through and you lose money.
+
+**Example**: 1,000 transactions, 20 are fraud. Your model flags 50, and 15 of those are real fraud.
+- Precision = 15/50 = **30%**
+- Recall = 15/20 = **75%**
+
+**Tradeoff**: Lowering the flag threshold catches more fraud (higher recall) but flags more legit transactions (lower precision). Raising it does the reverse. Pick the threshold by cost: compare what a missed fraud costs against what a false alarm costs (friction, churn, review labor). Fraud is rare, so accuracy is misleading. Use precision, recall, or PR-AUC instead.",""
+"70","c03","`SELECT * FROM t WHERE col != 'x'` does not return rows where col is NULL. Why, and how do I include them?","Comparing NULL gives UNKNOWN, not true, so those rows are filtered out. Add OR col IS NULL, or use col IS DISTINCT FROM 'x'.","SQL uses three-valued logic. `NULL != 'x'` gives `UNKNOWN`, not `TRUE`. `WHERE` keeps only rows where the condition is `TRUE`, so NULL rows drop out.
+
+Fix options:
+
+```sql
+-- Portable, all DBs
+SELECT * FROM t WHERE col != 'x' OR col IS NULL;
+
+-- Standard SQL (PostgreSQL, SQL Server 2022+, DuckDB, SQLite 3.39+)
+SELECT * FROM t WHERE col IS DISTINCT FROM 'x';
+
+-- MySQL / MariaDB (null-safe equal, negated)
+SELECT * FROM t WHERE NOT (col <=> 'x');
+
+-- SQLite (older too)
+SELECT * FROM t WHERE col IS NOT 'x';
+```
+
+Avoid `COALESCE(col, '') != 'x'`. It works, but it blocks index use on `col`, and it breaks if `''` is ever the excluded value.
+
+Same trap hits `NOT IN`: `col NOT IN (1, NULL)` returns no rows at all.",""
+"71","d02","A Python app's .env file has a real API key, but the app keeps using the placeholder 'your-key-here'. An earlier shell script exported that placeholder. `load_dotenv()` runs at startup. What is going on, and what is the fix?","load_dotenv does not override variables already in the environment, so the exported placeholder wins. Unset it, or call load_dotenv(override=True).","`load_dotenv()` does not override existing env vars. The shell already exported `API_KEY=your-key-here`, so the process inherits it, and the `.env` value gets skipped.
+
+Fix options, best first:
+
+1. Remove the stale export from the shell:
+   ```sh
+   unset API_KEY
+   ```
+   Then delete the `export` line from the earlier script, or stop sourcing that script. New terminals inherit it again if it lives in `~/.zshrc` or similar.
+
+2. Make `.env` win:
+   ```python
+   load_dotenv(override=True)
+   ```
+   Tradeoff: `.env` now beats real env vars too. That breaks deploys that inject secrets via the environment (CI, Docker, systemd).
+
+3. Read `.env` without touching `os.environ`:
+   ```python
+   from dotenv import dotenv_values
+   config = dotenv_values("".env"")
+   key = config[""API_KEY""]
+   ```
+
+Verify with this command:
+```sh
+echo $API_KEY
+```
+It prints `your-key-here` if the stale export is still live.
+
+Recommend option 1. Env-beats-file is correct precedence for prod. Fix the leaked placeholder, not the precedence.",""
+"72","c11","`json.dumps({'a': float('nan')})` produces output that another service rejects. Why?","Python writes NaN, which is not valid JSON. Use allow_nan=False to catch it, and send null or a string instead.","Output is `{""a"": NaN}`. `NaN` not valid JSON. RFC 8259 allows no NaN, Infinity, or -Infinity literals. Python emits them anyway because `allow_nan=True` is default. Strict parsers (JS `JSON.parse`, Go `encoding/json`, Jackson default, etc.) reject it.
+
+Fix options:
+
+1. Fail loudly at source:
+   ```python
+   json.dumps(obj, allow_nan=False)  # raises ValueError: Out of range float values are not JSON compliant
+   ```
+2. Map to `null` before dumping:
+   ```python
+   import math
+   def clean(x):
+       if isinstance(x, float) and not math.isfinite(x):
+           return None
+       if isinstance(x, dict):
+           return {k: clean(v) for k, v in x.items()}
+       if isinstance(x, (list, tuple)):
+           return [clean(v) for v in x]
+       return x
+   json.dumps(clean(obj))
+   ```
+   Custom `JSONEncoder.default` does not work here. It never sees floats.
+3. Encode as string (`""NaN""`) if receiver must tell NaN apart from missing. Both sides must agree on this.
+
+Pick `null` unless receiver needs NaN semantics.",""
+"73","d12","This pagination drops the last item of every page:
+```python
+def page(items, n, size):
+    return items[n*size : n*size + size - 1]
+```
+Fix it.","Slice ends are exclusive, so drop the - 1: return items[n*size : n*size + size].","Python slice end is exclusive, so the `- 1` cuts off the last item:
+
+```python
+def page(items, n, size):
+    start = n * size
+    return items[start : start + size]
+```
+
+With `size=3`, page 0 now returns `items[0:3]`, which is indices 0, 1 and 2.",""
+"74","e09","What does a reverse proxy do in front of an API server?","It receives client requests and forwards them to the API server, and usually also terminates TLS, balances load, caches, rate-limits or checks auth.","A reverse proxy sits between clients and your API server, receiving requests on the server's behalf. Typical jobs:
+
+- **TLS termination**: handles HTTPS so the app can speak plain HTTP internally.
+- **Load balancing**: spreads traffic across multiple API instances and routes around unhealthy ones.
+- **Routing**: maps paths/hosts to different backends (e.g. `/v1` → service A, `/v2` → service B).
+- **Security**: hides backend addresses, applies rate limiting, IP allow/deny lists, request size limits, and sometimes WAF rules or auth checks.
+- **Caching & compression**: serves cached responses and gzips/brotli-compresses output to cut backend load and bandwidth.
+- **Connection management**: buffers slow clients, handles keep-alive and HTTP/2/3, and absorbs connection spikes.
+- **Observability**: centralized access logs, metrics, and request IDs.
+- **Zero-downtime ops**: lets you swap or drain backends during deploys.
+
+Common examples: Nginx, HAProxy, Envoy, Traefik, Caddy, or cloud load balancers.",""
+"75","d07","A colleague deleted `app.db-wal` and `app.db-shm` while the API server was running, to clean up. Writes after that seem to vanish. Explain.","The server process still holds the deleted WAL file open by its inode, so new writes go to an unlinked file nobody else sees. Stop the server before touching those files.","**What happened:** SQLite in WAL mode writes committed transactions to `app.db-wal` first, not to `app.db`. They reach the main file only at a checkpoint. On Unix, deleting a file that a process has open only removes its directory entry. The server's open file descriptors still point to the now-unlinked inodes.
+
+**Why writes vanish:**
+
+1. **The server keeps writing to ghost files.** Its connections append commits to the unlinked WAL inode and coordinate through the unlinked `-shm`. Inside that process everything looks normal, and its own reads may even see the new data.
+2. **Nothing else can see those writes.** Any other process (a new connection, the `sqlite3` CLI, a backup job, another worker) opens `app.db`, finds no `-wal`, and creates a fresh empty WAL and shm. It sees only what was already checkpointed into `app.db`. Now there are two independent WAL/shm pairs, so locking and coordination are broken and corruption is possible.
+3. **Data is lost on shutdown or restart.** The kernel frees the unlinked inode when the last descriptor closes. Any commits not yet checkpointed are gone. A checkpoint run by the server *may* still copy some frames into `app.db`, but you can't rely on it, and it can conflict with other connections' views.
+
+**What to do:**
+
+- **Don't restart the server yet if the lost data matters.** While it runs, the deleted files may still be recoverable through its open descriptors. Find them with `lsof -p <pid> | grep deleted`. On Linux you can copy `/proc/<pid>/fd/<n>`. On macOS, lsof shows the descriptors, but there's no `/proc` to copy from.
+- Alternatively, have the server itself run `PRAGMA wal_checkpoint(TRUNCATE);` to flush the WAL into `app.db`, then stop it cleanly.
+- After that, restart, and run `PRAGMA integrity_check;` against the database.
+- **For the future:** `-wal` and `-shm` are part of the live database, not temp files. Never delete them while any connection is open. To shrink them, use `PRAGMA wal_checkpoint(TRUNCATE)` or close all connections cleanly.",""
+"76","e01","What does SQLite's WAL mode change?","Writes go to a separate write-ahead log that is later checkpointed into the database. Readers keep reading while a writer writes, so reads and a write no longer block each other.","**WAL (Write-Ahead Logging)** changes how SQLite commits transactions. It replaces the default rollback journal.
+
+- **Write path:** Changes are appended to a separate `-wal` file and are not written into the main database. Periodic **checkpoints** copy them back into the DB file. By default this happens automatically at about 1000 pages.
+- **Concurrency:** Readers don't block the writer and the writer doesn't block readers. Each reader sees a consistent snapshot. Only one writer is allowed at a time.
+- **Performance:** Writes are usually faster because they are sequential appends with fewer fsyncs. Reads can be slightly slower if the WAL grows large, so checkpoint regularly.
+- **Extra files:** Adds `-wal` and `-shm` (shared-memory index) files next to the database.
+- **Constraints:** All processes must be on the same host because of the shared memory, so it doesn't work over network filesystems. The mode is persistent once set with `PRAGMA journal_mode=WAL;`.
+- **Durability:** Pairs well with `synchronous=NORMAL`, which is safe against corruption but may lose the last commits on power loss.",""
+"77","d10","A FastAPI app runs under `uvicorn --reload`. A module-level client reads its settings once from `settings.yaml` at import. I edited `settings.yaml`, but requests still use the old settings. Why, and what is the fix?","By default --reload only watches .py files, so editing the YAML does not trigger a reload and the client keeps its old settings. Restart the server, or, with watchfiles installed, add --reload-include '*.yaml'.","**Cause:** `uvicorn --reload` watches only `*.py` files by default. Editing `settings.yaml` triggers no restart. The worker process keeps the client it built at import, with the old settings.
+
+**Fix for dev:** add YAML to the watch list:
+
+```bash
+uvicorn main:app --reload --reload-include '*.yaml'
+```
+
+`--reload-include` works only with `watchfiles` installed (`pip install 'uvicorn[standard]'`). Without it, the flag has no effect. Restarting uvicorn by hand also works.
+
+**Fix if settings must change without restart** (prod has no `--reload`): stop building the client once at import. Load settings lazily, and rebuild when the file's mtime changes:
+
+```python
+import os, yaml
+
+_PATH = ""settings.yaml""
+_cache = {""mtime"": None, ""client"": None}
+
+def get_client():
+    mtime = os.path.getmtime(_PATH)
+    if mtime != _cache[""mtime""]:
+        with open(_PATH) as f:
+            settings = yaml.safe_load(f)
+        _cache[""client""] = Client(**settings)
+        _cache[""mtime""] = mtime
+    return _cache[""client""]
+```
+
+Inject it per request with `Depends(get_client)`. Close the old client on swap if it holds connections.
+
+Usual choice: treat settings as static and restart on change. Use `--reload-include` in dev only.",""
+"78","d11","A model's tool call returns `amount=""500""` and our check `args.amount === 500` fails. Why, and what is a safe fix in JavaScript?","The value is the string ""500"", and === does not convert types. Convert first: Number(args.amount) === 500, after checking it is numeric.","## Why it fails
+
+`===` is strict equality: it compares type as well as value. The model returned the **string** `""500""`, not the **number** `500`:
+
+```js
+""500"" === 500   // false (string vs number)
+""500"" == 500    // true, but loose equality is not a fix
+```
+
+Tool call arguments arrive as JSON generated by the model. Unless the schema forces a type, the model may quote a number. Even with a schema, you should validate at runtime, because the arguments are untrusted input.
+
+## Safe fix: parse strictly, then validate
+
+Avoid blind coercion. `Number()`, `parseInt()`, and `+x` all accept surprising inputs:
+
+```js
+Number("""")        // 0
+Number(""  "")      // 0
+Number(""0x1F4"")   // 500
+Number(""5e2"")     // 500
+parseInt(""500abc"") // 500
+Number(null)      // 0
+```
+
+Instead, accept a real number or a strictly formatted numeric string, then check range:
+
+```js
+function parseAmount(value, { min = 0, max = 1_000_000 } = {}) {
+  let n;
+  if (typeof value === ""number"") {
+    n = value;
+  } else if (typeof value === ""string"" && /^-?\d+(\.\d+)?$/.test(value.trim())) {
+    n = Number(value.trim());
+  } else {
+    throw new TypeError(`amount must be a number, got ${JSON.stringify(value)}`);
+  }
+  if (!Number.isFinite(n) || n < min || n > max) {
+    throw new RangeError(`amount out of range: ${n}`);
+  }
+  return n;
+}
+
+const amount = parseAmount(args.amount);
+if (amount === 500) { /* ... */ }
+```
+
+If the amount must be a whole number (for example cents), use `Number.isSafeInteger(n)` and a `^\d+$` regex. For money, use integer minor units or a decimal library, not floats.
+
+## Better: schema validation at the boundary
+
+With **zod**:
+
+```js
+import { z } from ""zod"";
+
+const Args = z.object({
+  amount: z.union([
+    z.number(),
+    z.string().trim().regex(/^\d+(\.\d+)?$/).transform(Number),
+  ]).pipe(z.number().finite().nonnegative().max(1_000_000)),
+});
+
+const args = Args.parse(rawArgs); // throws on bad input
+```
+
+Don't use `z.coerce.number()` alone, because it inherits `Number()`'s quirks (`""""` becomes `0`).
+
+## Also fix it at the source
+
+- Declare `""amount"": { ""type"": ""number"" }` (or `""integer""`) in the tool's `input_schema`, with `minimum`/`maximum` if relevant.
+- Turn on strict tool use / structured outputs if your API supports it, so arguments are constrained to the schema.
+- Keep the runtime validation anyway. The schema reduces bad arguments; validation is what actually protects your code.",""
+"79","d04","A Recharts bar chart in a dashboard: bars sometimes stay at zero height in screenshots taken right after load, although the data is there. What fixes it?","The bars animate up from zero and the screenshot catches the animation. Set isAnimationActive={false} on the Bar.","The bars are almost certainly **caught mid-animation**. Recharts animates `<Bar>` from height 0 to its value on mount. That animation runs on `requestAnimationFrame`, so a screenshot taken right after load can capture the starting frame. In headless or background tabs, rAF is throttled or paused, so the bars can stay at zero indefinitely.
+
+**Fix: disable the animation**, at least in the screenshot or export context:
+
+```tsx
+<BarChart data={data}>
+  <Bar dataKey=""value"" isAnimationActive={false} />
+</BarChart>
+```
+
+To keep the animation for normal users, toggle it:
+
+```tsx
+const animate = !isScreenshotMode; // e.g. from a query param, env flag, or navigator.webdriver
+<Bar dataKey=""value"" isAnimationActive={animate} />
+```
+
+**Alternatives if you need the animation on:**
+- **Wait for it to finish.** Use `onAnimationEnd` on `<Bar>` to set a flag such as `data-chart-ready=""true""`, and have the screenshot tool (Playwright/Puppeteer) wait for that selector instead of a fixed delay.
+- **Respect reduced motion.** Run the screenshot browser with `prefers-reduced-motion: reduce` and set `isAnimationActive={!prefersReducedMotion}`.
+
+**Related cause to check:** if you use `<ResponsiveContainer>`, it measures its parent after mount. If the parent has no explicit height, or is hidden or 0-sized at load, the chart renders empty or flat at first. Give the parent a fixed height, or pass `width`/`height` directly to the chart when screenshotting.
+
+In practice, `isAnimationActive={false}` alone resolves this in most dashboard-screenshot setups.",""
+"80","c09","A payment POST is retried after a client timeout and the customer is charged twice. What standard pattern prevents this?","An idempotency key: the client sends a unique key per payment and the server returns the stored result for a repeated key.","Idempotency keys. Client generates unique key (UUID) per payment intent. Client sends it in header, e.g. `Idempotency-Key: 8e03...`. Retries reuse the same key.
+
+Server side:
+1. Before processing, look up key in durable store.
+2. Key absent: insert key atomically with status `in_progress` (unique constraint). Then charge.
+3. Charge done: store response (status code + body) under key.
+4. Key present, completed: return stored response. Do not charge again.
+5. Key present, still `in_progress`: return `409 Conflict` or wait. Never start a second charge.
+6. Same key, different request body: reject with `422`.
+
+Details that matter:
+- Scope key per client/account, so keys cannot collide across tenants.
+- Keep keys for a TTL (Stripe uses 24h) that covers the retry window.
+- Insert key and do business write in one transaction, or use outbox. Otherwise a crash between them reopens the double charge.
+- Pass key downstream to payment provider too. Stripe, Adyen, and others accept their own idempotency key.
+
+Related: IETF draft `Idempotency-Key` HTTP header standardizes this. Exactly-once effect comes from at-least-once delivery plus idempotent processing.",""
+"81","d12","This pagination drops the last item of every page:
+```python
+def page(items, n, size):
+    return items[n*size : n*size + size - 1]
+```
+Fix it.","Slice ends are exclusive, so drop the - 1: return items[n*size : n*size + size].","Slice end is exclusive. `- 1` cuts last item. Drop it:
+
+```python
+def page(items, n, size):
+    return items[n*size : n*size + size]
+```
+
+Same thing, clearer: `items[n*size : (n+1)*size]`. Pages are 0-indexed (`n=0` is first page).",""
+"82","e06","What is an idempotent HTTP method? Name two.","One where repeating the same request leaves the server in the same state as sending it once. GET, PUT and DELETE are idempotent.","An idempotent HTTP method is one where making the same request multiple times has the same effect on the server's state as making it once. The response may differ, for example a second `DELETE` might return 404, but the resulting server state doesn't change after the first call.
+
+Two examples:
+
+- **PUT** replaces the resource at a URI with the given representation. Sending the same PUT ten times leaves the resource in the same state as sending it once.
+- **DELETE** removes the resource. After the first call it's gone, and later calls don't change anything further.
+
+`GET`, `HEAD`, `OPTIONS`, and `TRACE` are also idempotent, and they are also *safe*, meaning they don't modify state at all. `POST` is not idempotent, since repeating it can create duplicate resources. `PATCH` is not guaranteed to be idempotent.
+
+Idempotency matters because clients and proxies can safely retry idempotent requests after network failures.",""
+"83","d05","`curl http://127.0.0.1:5173` gets 'connection refused', but the Vite dev server says it is running on localhost:5173. Why, and how do I fix it?","Vite binds to localhost, which can resolve to the IPv6 address ::1 only. Curl http://localhost:5173, or start Vite with --host 127.0.0.1 (server.host in the config).","**Why:** On macOS, `localhost` resolves to both `::1` (IPv6) and `127.0.0.1` (IPv4). Since Node 17, Node no longer prefers IPv4 when resolving names, so Vite's default `host: 'localhost'` usually binds only to **`::1`**. Your curl targets the IPv4 address, where nothing is listening, so you get ""connection refused.""
+
+You can confirm it:
+
+```sh
+lsof -nP -iTCP:5173 -sTCP:LISTEN
+# Likely shows: TCP [::1]:5173 (LISTEN)
+```
+
+**Fixes (pick one):**
+
+1. **Use the address Vite is actually on:**
+   ```sh
+   curl http://localhost:5173
+   curl -g http://[::1]:5173
+   ```
+
+2. **Bind Vite to IPv4** in `vite.config.js`/`.ts`:
+   ```js
+   export default defineConfig({
+     server: { host: '127.0.0.1' },
+   })
+   ```
+   Or use the CLI: `vite --host 127.0.0.1`
+
+3. **Listen on all interfaces** (IPv4 and IPv6, including LAN):
+   ```js
+   server: { host: true }   // or: vite --host
+   ```
+   This also exposes the server to your network, so only use it if you want that.
+
+Optionally, to make Vite print the real resolved address instead of a misleading `localhost`, add this to the config:
+```js
+import dns from 'node:dns'
+dns.setDefaultResultOrder('verbatim')
+```
+
+If `lsof` shows nothing listening on 5173 at all, the problem is different. Vite may have moved to another port (for example 5174 if 5173 was taken), or the server may be running in a container or VM. Check the exact URL in Vite's startup output.",""
+"84","c03","`SELECT * FROM t WHERE col != 'x'` does not return rows where col is NULL. Why, and how do I include them?","Comparing NULL gives UNKNOWN, not true, so those rows are filtered out. Add OR col IS NULL, or use col IS DISTINCT FROM 'x'.","**Why:** SQL uses three-valued logic (TRUE / FALSE / UNKNOWN). Any comparison with NULL, including `NULL != 'x'`, yields **UNKNOWN**, not TRUE. `WHERE` keeps only rows where the predicate is TRUE, so NULL rows are dropped. NULL means ""unknown value,"" so the database can't say it's different from `'x'`.
+
+**How to include them:**
+
+1. Explicit OR (portable, works everywhere):
+   ```sql
+   SELECT * FROM t WHERE col != 'x' OR col IS NULL;
+   ```
+
+2. Null-safe comparison (standard SQL, supported by PostgreSQL, SQL Server 2022+, SQLite 3.39+, DuckDB, etc.):
+   ```sql
+   SELECT * FROM t WHERE col IS DISTINCT FROM 'x';
+   ```
+   This treats NULL as a comparable value: `NULL IS DISTINCT FROM 'x'` is TRUE.
+
+3. Dialect shortcuts:
+   - MySQL/MariaDB: `WHERE NOT (col <=> 'x')`
+   - SQLite: `WHERE col IS NOT 'x'`
+
+4. `COALESCE` (works, but usually avoid):
+   ```sql
+   WHERE COALESCE(col, '') != 'x'
+   ```
+   It can stop the database from using an index on `col`, and it breaks if your sentinel (`''`) could ever equal `'x'`.
+
+**Recommendation:** Use `IS DISTINCT FROM` if your database supports it. Otherwise use `OR col IS NULL`.
+
+The same trap appears with `NOT IN`: `col NOT IN ('a', NULL)` returns no rows at all, because comparing anything to the NULL in the list is UNKNOWN.",""
+"85","e10","Why pin a third-party dependency to a full commit SHA rather than a tag or a branch?","A SHA names exactly one immutable snapshot; a tag or a branch can be moved to different code later, including malicious code.","Because a full commit SHA is the only reference that is **immutable**. Branches and tags are mutable pointers. A SHA is a content hash of the exact code.
+
+**Why tags and branches fall short**
+
+- **Branches move by design.** Pinning to `main` means every build can pull different code. You get silent upgrades, unreproducible builds, and whatever lands upstream, including bugs and breaking changes.
+- **Tags can be moved or deleted.** Many people treat a tag like `v1.2.3` as fixed, but in git anyone with push access can delete it and re-point it at a different commit (`git tag -f`, `git push --force`). Doing that is uncommon but entirely possible.
+- **This is a real supply-chain attack vector.** If a maintainer account or CI token is compromised, an attacker can re-point existing tags at malicious code. Every consumer pinned to that tag then picks it up on the next run. The 2025 `tj-actions/changed-files` GitHub Action compromise worked this way: many version tags were rewritten to point at a commit that dumped CI secrets into logs. Workflows pinned to a SHA were unaffected.
+
+**What a SHA gives you**
+
+1. **Integrity.** The SHA is derived from the commit's contents and history, so you get exactly the code you reviewed. Changing the code changes the hash.
+2. **Reproducibility.** The same input produces the same build today, next month, or during an incident rollback.
+3. **Auditability.** You know precisely which code ran, which matters for incident response and compliance.
+4. **Deliberate upgrades.** Changes only arrive through a reviewed diff in your repo, not quietly from upstream.
+
+**Caveats and good practice**
+
+- **Use the full 40-character SHA.** Short SHAs can be ambiguous, and an attacker could create a colliding prefix.
+- **Check that the SHA actually belongs to the upstream repo.** On GitHub, commits from forks can be reachable through the parent repo's URL. Make sure the pinned commit is on a real branch or tag of the official repo.
+- **Add a comment with the version** so the pin stays readable:
+  ```yaml
+  uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+  ```
+- **Automate updates.** Tools like Dependabot or Renovate understand SHA pins and open PRs to bump them, so you keep security without falling behind on patches.
+- **Pinning the top level isn't the whole story.** A pinned action or module can still fetch unpinned things at runtime, such as `latest` Docker images or `curl | sh` installers. Pin transitively where you can, and use lockfiles plus hash verification for package managers (for example `pip --require-hashes` or `go.sum`).
+
+In short, a tag is a promise from the upstream maintainer, while a SHA is a guarantee you can verify yourself.",""
+"86","e05","What is prompt-prefix caching in LLM APIs, and when does it save money?","The provider reuses the processed state of a prompt's unchanged opening part, such as the system prompt and context. It saves cost and latency when many calls share the same long prefix.","**Prompt-prefix caching** lets the API provider store the processed internal state (the KV cache) for the beginning of a prompt. When a later request starts with the *exact same* token prefix, the model skips recomputing that part and reads it from cache.
+
+**How it works:**
+- Matching is on an exact prefix. Any change early in the prompt invalidates everything after it.
+- Put stable content first (system prompt, tool definitions, long documents, few-shot examples) and variable content last (the user's new message).
+- Some providers require explicit cache breakpoints (e.g., Anthropic's `cache_control`). Others cache automatically (e.g., OpenAI above ~1024 tokens).
+- Caches expire after a short TTL, typically about 5 minutes. Some providers offer longer TTLs at a higher write cost.
+
+**Pricing (typical):**
+- Cache reads cost about 10% of the normal input price, sometimes up to ~50%.
+- Cache writes may cost a bit *more* than normal input (e.g., 1.25× on Anthropic).
+- Latency (time to first token) also drops noticeably for long prefixes.
+
+**When it saves money:**
+- A large, reused prefix: long system prompts, RAG documents, codebases, or tool schemas.
+- Multi-turn conversations and agent loops, where each turn resends the growing history.
+- Repeated queries against the same document (""chat with this PDF"").
+- Requests frequent enough to hit the cache before the TTL expires.
+
+**When it doesn't:**
+- Short prompts, below the minimum cacheable length.
+- Prefixes that change every call, such as a timestamp or user ID at the top.
+- Infrequent traffic, where the cache expires between calls and you keep paying the write premium.
+- Output-heavy workloads, since caching only discounts input tokens.
+
+**Rule of thumb:** if the same prefix of a few thousand tokens or more gets reused at least 2–3 times within the TTL, caching usually pays off. Savings on input cost can reach 80–90%.",""
+"87","d09","On a fresh machine with no git identity configured, how do I make one commit with a given author name and email without writing to any git config file?","Pass it for one command: git -c user.name=""Name"" -c user.email=""a@b.c"" commit -m ""msg"". This sets both author and committer.","Use `-c` flags. They set config for one command only and write nothing to disk:
+
+```sh
+git -c user.name=""Jane Doe"" -c user.email=""jane@example.com"" commit -m ""msg""
+```
+
+Or use env vars, scoped to one command:
+
+```sh
+GIT_AUTHOR_NAME=""Jane Doe"" GIT_AUTHOR_EMAIL=""jane@example.com"" \
+GIT_COMMITTER_NAME=""Jane Doe"" GIT_COMMITTER_EMAIL=""jane@example.com"" \
+git commit -m ""msg""
+```
+
+`--author=""Jane Doe <jane@example.com>""` alone is not enough. It sets only the author. Git still needs a committer identity and fails with `Author identity unknown` / `*** Please tell me who you are.` Set the committer with `-c` or `GIT_COMMITTER_*`.
+
+Verify:
+
+```sh
+git log -1 --format='%an <%ae> | %cn <%ce>'
+```",""
+"88","d11","A model's tool call returns `amount=""500""` and our check `args.amount === 500` fails. Why, and what is a safe fix in JavaScript?","The value is the string ""500"", and === does not convert types. Convert first: Number(args.amount) === 500, after checking it is numeric.","**Why:** The model emitted the value as a JSON string (`""500""`), not a number (`500`). `===` is strict equality with no type coercion, so `""500"" === 500` is `false`. Models often do this even when your schema says `number`, unless strict schema enforcement is on.
+
+**Safe fix:** Validate and convert explicitly at the boundary instead of loosening the comparison with `==`:
+
+```js
+function parseAmount(raw) {
+  // Accept numbers or numeric strings only; reject """", "" "", ""12abc"", null, etc.
+  if (typeof raw === ""number"") {
+    if (!Number.isFinite(raw)) throw new Error(""amount must be finite"");
+    return raw;
+  }
+  if (typeof raw === ""string"" && /^-?\d+(\.\d+)?$/.test(raw.trim())) {
+    return Number(raw.trim());
+  }
+  throw new Error(`invalid amount: ${JSON.stringify(raw)}`);
+}
+
+const amount = parseAmount(args.amount);
+if (amount === 500) { /* ... */ }
+```
+
+**Avoid:**
+- `==`, which hides the bug and has odd coercions (`"""" == 0` is `true`).
+- `parseInt` / `parseFloat`, which accept junk (`parseInt(""500abc"")` returns `500`).
+- A bare `Number(x)`, because `Number("""")` and `Number("" "")` return `0` and `Number(null)` returns `0`.
+
+**Better still:** Enforce types at the schema level. Use strict tool schemas (e.g. `strict: true` / structured outputs) or a validator like Zod: `z.coerce.number().finite()`, or `z.number()` if you want to reject strings outright. For money, consider integer cents to avoid float issues.",""
+"89","c01","```python
+def add(item, bucket=[]):
+    bucket.append(item)
+    return bucket
+```
+Why does the second call `add(2)` return [1, 2] after `add(1)`?","The default list is created once, when the function is defined, so every call shares the same list. Use bucket=None and create a new list inside.","Default `[]` evaluated once, at `def` time, not per call. Every call without `bucket` shares that same list object. `add(1)` appends to it, so `add(2)` sees `[1]` and appends `2`.
+
+Proof: `add.__defaults__` shows the shared list.
+
+```python
+>>> add(1)
+[1]
+>>> add.__defaults__
+([1],)
+```
+
+Fix: use `None` sentinel, make new list inside.
+
+```python
+def add(item, bucket=None):
+    if bucket is None:
+        bucket = []
+    bucket.append(item)
+    return bucket
+```
+
+Rule: never use mutable default (list, dict, set). Same trap applies to all three.",""
+"90","d06","Our logs contain an API key in plain text. We call a REST API with httpx, passing `?key=...` in the URL, and logging is at INFO. Why does the key leak, and how should it be sent instead?","httpx logs each request URL at INFO, query string included. Send the key in a request header, such as the API's key header or Authorization, instead of the URL.","**Why it leaks:** httpx logs every request at INFO level through the `httpx` logger, as `HTTP Request: GET https://api.example.com/v1/x?key=SECRET ""HTTP/1.1 200 OK""`. That line contains the full URL with its query string. If your root logger is at INFO, the key gets written out. Query-string secrets also end up in proxy and server access logs, browser history, and `Referer` headers, so moving them out of the URL fixes more than this one log.
+
+**Fix: send the key in a header.** Use whatever header the API documents:
+
+```python
+client = httpx.Client(
+    base_url=""https://api.example.com"",
+    headers={""Authorization"": f""Bearer {API_KEY}""},  # or e.g. {""X-API-Key"": API_KEY}
+)
+r = client.get(""/v1/x"")
+```
+
+httpx does not log headers at INFO, so the key stays out of that line.
+
+**Also:**
+- If the API only accepts `?key=`, raise httpx's log level: `logging.getLogger(""httpx"").setLevel(logging.WARNING)`. Alternatively, add a `logging.Filter` that redacts `key=[^&\s""]+`.
+- Rotate the key. It is already in your logs, so treat it as compromised. Purge or restrict the existing log files and any log shipping (e.g. Datadog, ELK).
+- Don't enable DEBUG on `httpx`/`httpcore` in production, because headers can show up there.",""
+"91","d04","A Recharts bar chart in a dashboard: bars sometimes stay at zero height in screenshots taken right after load, although the data is there. What fixes it?","The bars animate up from zero and the screenshot catches the animation. Set isAnimationActive={false} on the Bar.","Recharts animates bars from height 0. A screenshot taken right after load catches the animation before it finishes, or before it starts. `<Bar>` animates by default (`isAnimationActive` is `true`, `animationDuration` is 1500 ms). Animation runs on `requestAnimationFrame`. Headless browsers, background tabs and throttled renderers can pause it, so bars stay at 0.
+
+**Fix: turn off animation on the bars.**
+
+```jsx
+<BarChart data={data}>
+  <Bar dataKey=""value"" isAnimationActive={false} />
+</BarChart>
+```
+
+To keep animation for real users, disable it only during capture:
+
+```jsx
+const isCapture = typeof navigator !== ""undefined"" && navigator.webdriver;
+<Bar dataKey=""value"" isAnimationActive={!isCapture} />
+```
+
+You can also use a query param or env flag (e.g. `?screenshot=1`) instead of `navigator.webdriver`.
+
+**Alternative: wait for the animation to end.** Set a flag in `onAnimationEnd`, then make the screenshot tool wait for it:
+
+```jsx
+<Bar dataKey=""value"" onAnimationEnd={() => (window.__chartReady = true)} />
+```
+
+```js
+await page.waitForFunction(() => window.__chartReady === true);
+```
+
+Waiting needs a real frame loop. In a paused or throttled context the end event may never fire. That makes `isAnimationActive={false}` the more reliable fix.
+
+Check one more thing: is the whole chart blank, not only the bars? Then `ResponsiveContainer` measured width 0. Give it, or its parent, an explicit height and width.",""
+"92","c06","In Python, `fs = [lambda: i for i in range(3)]` and then `[f() for f in fs]` gives [2, 2, 2]. Why, and how do I get [0, 1, 2]?","Closures look up i when they are called, after the loop ends (late binding). Bind it now with a default argument: lambda i=i: i.","Late binding. Each lambda captures variable `i`, not its value. Lookup happens at call time. Comprehension finishes first, so `i` is `2` for all three.
+
+All lambdas share one `i`: the comprehension's scope holds one variable, reassigned each iteration.
+
+Fix 1: default argument. Defaults evaluate at definition time.
+
+```python
+fs = [lambda i=i: i for i in range(3)]
+[f() for f in fs]  # [0, 1, 2]
+```
+
+Downside: caller can override, e.g. `fs[0](99)` returns `99`.
+
+Fix 2: `functools.partial`. Binds the value now, no override leak via positional default.
+
+```python
+from functools import partial
+fs = [partial(lambda x: x, i) for i in range(3)]
+```
+
+Fix 3: factory function. Each call creates new scope with own `x`.
+
+```python
+def make(x):
+    return lambda: x
+fs = [make(i) for i in range(3)]
+```
+
+Same issue hits plain `for` loops and `def` inside loops. Same fixes apply.",""
+"93","c12","My shell script has `set -e`, but it keeps going when `cmd` fails in `cmd | grep x`. Why, and what is the fix?","A pipeline's status is the last command's (grep), so cmd's failure is hidden. Add set -o pipefail.","**Why:** A pipeline's exit status is the exit status of its **last** command only. In `cmd | grep x`, if `cmd` fails but `grep` finds a match (exit 0), the whole pipeline returns 0, so `set -e` never sees a failure.
+
+**Fix:** Enable `pipefail` (bash, zsh, ksh, and POSIX sh since 2024):
+
+```sh
+set -eo pipefail
+```
+
+With `pipefail`, the pipeline's status is that of the rightmost command that exited non-zero, so a failing `cmd` now trips `set -e`.
+
+**Caveats:**
+
+- **`grep` exits 1 when nothing matches.** With `pipefail`, a no-match also aborts the script. If that's acceptable, tolerate it explicitly:
+  ```sh
+  cmd | { grep x || true; }
+  ```
+  This still catches `cmd` failing, because `pipefail` sees `cmd`'s non-zero status.
+- **SIGPIPE false positives.** Something like `producer | head -1` can make `producer` die with SIGPIPE (exit 141) after `head` exits early, which `pipefail` reports as a failure. Restructure, or handle that case deliberately.
+- **Contexts where `set -e` is ignored.** Failures inside `if`, `while`, `&&`/`||` lists, or `!` don't trigger exit, even with `pipefail`. For example, `if cmd | grep -q x; then` won't abort on `cmd` failing.
+- **Checking individual statuses.** In bash, `""${PIPESTATUS[@]}""` gives each stage's exit code (zsh uses `$pipestatus`).
+
+A common strict header for bash scripts:
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+```",""
+"94","d07","A colleague deleted `app.db-wal` and `app.db-shm` while the API server was running, to clean up. Writes after that seem to vanish. Explain.","The server process still holds the deleted WAL file open by its inode, so new writes go to an unlinked file nobody else sees. Stop the server before touching those files.","## What happened
+
+On macOS/Linux, deleting a file only removes its **directory entry**. Any process that already has the file open keeps a handle to the underlying inode, and the data stays on disk until the last handle closes.
+
+So after your colleague ran `rm app.db-wal app.db-shm`:
+
+1. **The API server kept writing to the deleted WAL.** In WAL mode, a commit appends pages to `app.db-wal`, not to `app.db`. The server's open file descriptor still points at the now-nameless WAL inode, so its commits succeed and go into a file nobody else can see. The server's own reads also look fine, because it reads through its in-memory/mmapped `-shm` index and that same orphaned WAL.
+
+2. **Everything else sees a different database.** Any new connection, such as the `sqlite3` CLI, another worker, a cron job, a backup, or a second server instance, opens `app.db`, finds no `-wal`, and creates a **fresh empty WAL and `-shm`**. It sees only what had been checkpointed into `app.db`. Every commit in the orphaned WAL is invisible to it. That is the ""vanishing writes.""
+
+3. **Locking is now broken.** WAL-mode readers and writers coordinate through locks and the index in `-shm`. There are now two `-shm` inodes, the old orphaned one and the new one, so the two groups of processes don't see each other's locks. Both can write and checkpoint into `app.db` independently. This is a real **corruption risk**, not just lost data. SQLite's ""How To Corrupt An SQLite Database File"" doc lists this case.
+
+4. **On restart, the orphaned data is gone.** When the server closes its connection or exits, the last reference to the old WAL inode goes away and the OS frees it. Commits that were never checkpointed into `app.db` are lost. Auto-checkpoints, which run every ~1000 pages by default, may have moved some of them into `app.db`, which is why the loss can look partial or random. When the server closes, it may also try to delete `app.db-wal` by name, which can remove the *new* WAL that another process created.
+
+## What to do now
+
+- **Don't restart the server yet.** It is currently the only holder of the missing data.
+- Confirm the orphaned files: `lsof -p <server_pid> | grep app.db`. Deleted-but-open files show up there; `lsof +L1` lists files with a link count of 0.
+- **Copy `app.db` first** as a safety snapshot.
+- Best recovery path: have the **running server's own connection** run `PRAGMA wal_checkpoint(TRUNCATE);`, for example through an admin endpoint or debug hook. This copies the orphaned WAL's pages into `app.db`. Caveat: if other processes have written to `app.db` since the deletion, their changes and the checkpointed pages can conflict. Find out whether anything else wrote in the meantime.
+- On Linux you could also copy the deleted WAL out via `/proc/<pid>/fd/<n>`. macOS has no equivalent, which is why the in-process checkpoint is the practical option here.
+- Then stop the server cleanly and run `PRAGMA integrity_check;` on `app.db`.
+
+## Going forward
+
+- Never delete `-wal` or `-shm` while any connection is open. They are part of the database, not temp files.
+- To shrink or clean them up, use `PRAGMA wal_checkpoint(TRUNCATE);` from a connection, or stop all processes cleanly. On a clean close of the last connection, SQLite checkpoints and removes the files itself.
+- For backups, use `sqlite3 app.db "".backup out.db""` or `VACUUM INTO`, not file copies of `app.db` alone.",""
+"95","e03","Explain precision and recall for a fraud flag.","Precision: of the transactions we flagged, how many were really fraud. Recall: of all real fraud, how many we flagged.","**Precision:** of transactions flagged fraud, fraction truly fraud.
+`precision = TP / (TP + FP)`
+Low precision means many false alarms. Good customers get blocked, support tickets pile up, analysts waste review time.
+
+**Recall:** of all truly fraudulent transactions, fraction flagged.
+`recall = TP / (TP + FN)`
+Low recall means fraud slips through. Chargebacks and losses follow.
+
+**Example:** 10,000 transactions, 100 real fraud. Model flags 80. Of those 80, 60 are real fraud.
+- TP = 60, FP = 20, FN = 40
+- Precision = 60 / 80 = 75%
+- Recall = 60 / 100 = 60%
+
+**Tradeoff:** a lower score threshold flags more transactions. Recall rises and precision usually drops. A higher threshold does the reverse.
+
+**Choosing the threshold:** set it by cost.
+- A missed fraud costs the loss amount plus a chargeback fee.
+- A false flag costs friction, churn, and review labor.
+- Fraud cost much higher than friction cost? Favor recall.
+- A manual review queue has fixed capacity? Precision at that capacity matters most. Use precision@k.
+
+**Watch out:** fraud is rare, so accuracy is useless. Flagging nothing in the example scores 99% accuracy and 0% recall. Use a PR curve or PR-AUC, not ROC-AUC alone. ROC hides false-positive volume on imbalanced data. F1 balances both metrics equally. Use F-beta (β > 1) when recall matters more.",""
+"96","e08","What is a race condition? Give an example.","A bug whose result depends on the timing or order of concurrent operations, for example two requests reading a balance of 100 at the same time and both writing back 100 minus their own withdrawal.","A **race condition** is a bug where a program's result depends on the unpredictable timing or ordering of concurrent operations (threads, processes) accessing shared state, and at least one of them writes.
+
+**Example: a lost update**
+
+```python
+import threading
+
+counter = 0
+
+def increment():
+    global counter
+    for _ in range(100_000):
+        counter += 1   # read, add, write: not atomic
+
+t1 = threading.Thread(target=increment)
+t2 = threading.Thread(target=increment)
+t1.start(); t2.start()
+t1.join(); t2.join()
+
+print(counter)  # expected 200000, but can come out lower
+```
+
+`counter += 1` is really three steps, so two threads can interleave like this:
+
+1. T1 reads `counter = 5`
+2. T2 reads `counter = 5`
+3. T1 writes `6`
+4. T2 writes `6`, and one increment is lost
+
+**Fix:** make the critical section atomic, for example with a lock:
+
+```python
+lock = threading.Lock()
+with lock:
+    counter += 1
+```
+
+A common real-world variant is **check-then-act**: two requests both check that ""balance ≥ $100"" and then both withdraw $100, which overdraws the account.",""
+"97","c08","How do I see which commit last changed line 40 of app.py?","git blame -L 40,40 app.py, or git log -L 40,40:app.py for the full history of that line.","Use `git blame` with a line range:
+
+```sh
+git blame -L 40,40 app.py
+```
+
+This prints the commit hash, author, date, and content of line 40.
+
+To see the full commit details:
+
+```sh
+git show <commit-hash>
+```
+
+A few useful variations:
+
+- **Ignore whitespace-only changes:** `git blame -w -L 40,40 app.py`
+- **Follow lines moved/copied from other files:** `git blame -C -L 40,40 app.py`
+- **See the full history of that line, not just the last change:** `git log -L 40,40:app.py`
+
+Note: the current directory isn't a git repository, so you'll need to run these from inside the repo that contains `app.py`.",""
+"98","e06","What is an idempotent HTTP method? Name two.","One where repeating the same request leaves the server in the same state as sending it once. GET, PUT and DELETE are idempotent.","Idempotent method: sending same request N times leaves server in same state as sending it once. Response may differ (e.g. second `DELETE` returns `404`), but resulting state does not.
+
+Two examples:
+- `PUT`: replaces resource with given body. Repeat gives same resource.
+- `DELETE`: removes resource. Repeat leaves it still removed.
+
+Also idempotent: `GET`, `HEAD`, `OPTIONS`, `TRACE`. Not idempotent: `POST`, and `PATCH` unless designed to be.
+
+Why it matters: clients and proxies can safely retry idempotent requests after timeout or network failure.",""
+"99","d08","I ran `git stash` in one worktree, and later `git stash pop` in another worktree of the same repo popped my changes onto the wrong branch. Why?","The stash is a single ref (refs/stash) shared by every worktree of the repository, so pop takes the latest entry wherever you run it.","**Cause:** stash is repo-wide, not per-worktree. `git stash` stores entries in `refs/stash`. All worktrees share `refs/` except `HEAD`, `refs/bisect/`, `refs/worktree/`, and `refs/rewritten/`. So every worktree sees one stash stack. `git stash pop` applies the top entry (`stash@{0}`) to whatever worktree you run it in. Git does not check the source branch. The ""WIP on <branch>"" text is only a label.
+
+**Recover:**
+
+1. Find the stash commit SHA. A clean pop prints `Dropped refs/stash@{0} (<sha>)`. Lost it? Run:
+   ```sh
+   git fsck --unreachable | grep commit | cut -d' ' -f3 | xargs git log --merges --no-walk --oneline
+   ```
+2. In the correct worktree: `git stash apply <sha>`.
+3. In the wrong worktree, remove the popped changes.
+
+**Warning:** step 3 discards uncommitted work. If the wrong worktree had its own uncommitted changes before the pop, they are now mixed with the stash. Check `git diff` first. Revert only the files the stash touched: `git restore <paths>`. If the wrong worktree was clean before the pop, `git restore .` is safe, after step 2 succeeds.
+
+If the pop hit conflicts, Git kept the entry. It is still in `git stash list`, so step 1 is not needed.
+
+**Prevent:**
+- Label entries: `git stash push -m ""feature-x wip""`.
+- Check before popping: `git stash list` shows `On <branch>` per entry. Pick one with `git stash pop stash@{N}`.
+- Better: skip stash in worktrees. Commit WIP on the worktree's own branch (`git commit -m wip`), then `git reset HEAD~` later. Each branch stays isolated.",""
+"100","e07","Why does a 4-bit quantised model use less memory, and what can it cost?","Each weight is stored in 4 bits instead of 16, so the weights take about a quarter of the memory. It can cost some accuracy or output quality.","**Why less memory:** Each weight stored in 4 bits, not 16 (FP16/BF16). That is 4x smaller. A 7B model drops from ~14 GB to ~3.5 GB of weights. Real size lands slightly higher, ~4–4.5 bits/weight. Per-group scale factors (and sometimes zero-points) add overhead, e.g. one FP16 scale per 32–128 weights.
+
+**How it works:** Weights get grouped. Each group maps onto 16 levels via a scale (plus optional offset). At inference, kernels dequantise on the fly to FP16 for the matmul. Some kernels use int math directly.
+
+**Bonus:** LLM decoding is memory-bandwidth bound. Fewer bytes per weight means faster tokens/sec on the same hardware, often ~2–3x.
+
+**Costs:**
+
+1. **Accuracy loss.** Rounding error is added to every weight. Perplexity rises slightly with good methods (GPTQ, AWQ, k-quants). Naive round-to-nearest hurts more.
+2. **Outlier damage.** A few large-magnitude weights and activations carry outsized importance. Coarse 4-bit levels clip or blur them. Good methods protect these channels.
+3. **Uneven task impact.** Math, code, long reasoning chains, and multilingual tasks degrade more than chat. Errors compound over long generations.
+4. **Small models suffer more.** A 70B model at 4-bit often beats a 13B at FP16. A 1–3B model at 4-bit loses noticeably.
+5. **Compute overhead.** Dequantisation costs cycles. Large-batch, compute-bound serving can run slower than FP16 without fused kernels.
+6. **Training limits.** Full fine-tuning needs higher precision. Workaround: QLoRA, which freezes 4-bit base and trains FP16 adapters.
+7. **KV cache untouched.** Weight quantisation does not shrink KV cache. Long contexts still eat memory unless the KV cache is quantised separately.
+8. **Calibration dependence.** GPTQ/AWQ use a calibration set. A mismatch with your domain can raise error.
+
+Rule of thumb: 4-bit costs little on large models with good methods. Benchmark on your own task before trusting it.",""
+"101","c08","How do I see which commit last changed line 40 of app.py?","git blame -L 40,40 app.py, or git log -L 40,40:app.py for the full history of that line.","````text
+Use `git blame` with a line range:
+
+```sh
+git blame -L 40,40 app.py
+```
+
+Output shows commit hash, author, date, and line content.
+
+Full commit details:
+
+```sh
+git show <hash>
+```
+
+Line moved or copied from elsewhere? Add `-M -C` to trace origin. Want full history of that line, not only last change:
+
+```sh
+git log -L 40,40:app.py
+```
+
+Current directory not a git repo. Run these inside the repo containing `app.py`.
+````",""
+"102","d02","A Python app's .env file has a real API key, but the app keeps using the placeholder 'your-key-here'. An earlier shell script exported that placeholder. `load_dotenv()` runs at startup. What is going on, and what is the fix?","load_dotenv does not override variables already in the environment, so the exported placeholder wins. Unset it, or call load_dotenv(override=True).","**What's going on:** `python-dotenv`'s `load_dotenv()` defaults to `override=False`. It does **not** overwrite variables that already exist in the process environment. The shell script exported `API_KEY=your-key-here`, so that value is already in `os.environ` when the app starts, and `load_dotenv()` skips the real key in `.env`.
+
+Precedence by default: **existing env var > .env file**.
+
+**Fixes (pick one):**
+
+1. **Clear the stale variable in your shell.** This is the cleanest fix if the export was accidental:
+   ```sh
+   unset API_KEY
+   ```
+   Also remove the `export` line from the shell script, or from `~/.zshrc` or similar if it was sourced there, so it doesn't come back in new shells.
+
+2. **Make `.env` win in code:**
+   ```python
+   from dotenv import load_dotenv
+   load_dotenv(override=True)
+   ```
+   Note the tradeoff: real environment variables, such as ones set in production or CI, will now be overridden by `.env` if one is present. That is often undesirable outside local dev.
+
+3. **Read `.env` directly without touching `os.environ`:**
+   ```python
+   from dotenv import dotenv_values
+   config = dotenv_values("".env"")
+   api_key = config[""API_KEY""]
+   ```
+
+**To confirm the diagnosis:**
+```sh
+echo $API_KEY        # shows your-key-here → the shell export is the culprit
+env | grep API_KEY
+```
+
+My recommendation is option 1: unset the variable and remove the stray export. Keep `override=False` so that real environment variables in deployed environments still take precedence over `.env`.",""

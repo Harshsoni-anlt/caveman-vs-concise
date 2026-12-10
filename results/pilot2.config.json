@@ -1,0 +1,1 @@
+{"arms":["none","concise","caveman"],"only":"d12,c01,c04","repeats":1,"seed":1,"prefix":"/caveman","cmd":["claude","-p","--output-format","json","--model","claude-opus-5-5","--effort","medium","--tools","","--setting-sources","project","--strict-mcp-config","--no-session-persistence"],"minExtraInput":1000}

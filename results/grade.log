@@ -1,0 +1,13 @@
+grade start 12:02:35
+graded 17/102
+graded 34/102
+graded 51/102
+graded 68/102
+graded 85/102
+graded 102/102
+grader 1 marked 102 answers into results/full.grade.csv; reasons in results/full.grader1.json
+graded 17/20
+graded 20/20
+grader 2 agreed with grader 1 on 20 of 20 (seed 11); details in results/full.grader2.json
+exit=0
+grade end 12:03:50

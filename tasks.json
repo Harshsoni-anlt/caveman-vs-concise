@@ -1,0 +1,327 @@
+[
+  {
+    "id": "d01", "kind": "debug",
+    "prompt": "In a React table, `{row.corrected && <span>edited</span>}` shows a stray 0 in some rows. The value comes from SQLite. Why, and what is the fix?",
+    "reference": "SQLite returns 0/1, and React renders the number 0 when the && short-circuits. Coerce it: `{!!row.corrected && <span>edited</span>}`.",
+    "wrong": "SQLite returns strings, so wrap the value in String() before rendering.",
+    "check": {"all": ["!!|Boolean\\(|\\?\\s*<|\\?[^:]*:\\s*null|>\\s*0\\s*&&|!==?\\s*0\\s*&&|===?\\s*1\\s*&&|ternary"], "none": ["String\\("]},
+    "cases": {"pass": ["SQLite gives 0/1. `0 && x` is 0; React renders numbers. Use ternary: `{row.corrected ? <span>edited</span> : null}`"],
+              "fail": ["Value is string '0' -> 0 shown. Wrap in String()."]}
+  },
+  {
+    "id": "d02", "kind": "debug",
+    "prompt": "A Python app's .env file has a real API key, but the app keeps using the placeholder 'your-key-here'. An earlier shell script exported that placeholder. `load_dotenv()` runs at startup. What is going on, and what is the fix?",
+    "reference": "load_dotenv does not override variables already in the environment, so the exported placeholder wins. Unset it, or call load_dotenv(override=True).",
+    "wrong": "The .env file must live in the home directory; move it there.",
+    "check": {"all": ["override\\s*=\\s*True|unset|already (set|exported|defined|in (the )?env)|takes precedence|(does ?n.?t|not|no|won.?t|never) overrid"], "none": ["overrides only|only overrides"]},
+    "cases": {"pass": ["Exported var already in env wins; load_dotenv no override by default. `load_dotenv(override=True)` or unset it."],
+              "fail": ["load_dotenv overrides only on reload. Restart app."]}
+  },
+  {
+    "id": "d03", "kind": "debug",
+    "prompt": "A FastAPI app passes `lifespan=` to `FastAPI()` to warm a cache, and also registers `@app.on_event(\"startup\")` to call `init_db()`. The tables are never created. Why, and what is the fix?",
+    "reference": "When a lifespan is passed, FastAPI does not run on_event startup handlers. Call init_db() inside the lifespan, before the yield.",
+    "wrong": "on_event handlers run only after the first request; send one request at startup.",
+    "check": {"all": ["(ignor|skip|not (run|call|fire)|never (run|call|fire)|disabl|replac|overrid)[^.]{0,80}(on_event|startup|handler|event)|(on_event|startup|handler|event)[^.]{0,80}(ignor|skip|not (run|called|fired)|never (run|called|fired)|disabl|replaced|overridden)",
+                       "(in|into|inside|to) (the |your )?lifespan|lifespan[^.]{0,40}(before|above) (the )?yield"],
+              "none": ["lifespan (is )?(unsupported|not supported|irrelevant|doesn.?t work)"]},
+    "cases": {"pass": ["lifespan given -> on_event startup ignored. Move init_db() into lifespan before yield."],
+              "fail": ["lifespan unsupported here. Call init_db() at import."]}
+  },
+  {
+    "id": "d04", "kind": "debug",
+    "prompt": "A Recharts bar chart in a dashboard: bars sometimes stay at zero height in screenshots taken right after load, although the data is there. What fixes it?",
+    "reference": "The bars animate up from zero and the screenshot catches the animation. Set isAnimationActive={false} on the Bar.",
+    "wrong": "Give ResponsiveContainer a fixed pixel height.",
+    "check": {"all": ["isAnimationActive|animationDuration\\s*=\\s*\\{?\\s*0|(disabl\\w*|turn off|switch off|no) (the )?animation|wait (for|until) (the )?animation"],
+              "none": ["isAnimationActive (is )?(irrelevant|not the|doesn.?t)|animation (is )?(irrelevant|not the (cause|issue))"]},
+    "cases": {"pass": ["Bars animate up from 0; screenshot too early. `animationDuration={0}` or wait for animation end."],
+              "fail": ["isAnimationActive irrelevant. Give ResponsiveContainer fixed height."]}
+  },
+  {
+    "id": "d05", "kind": "debug",
+    "prompt": "`curl http://127.0.0.1:5173` gets 'connection refused', but the Vite dev server says it is running on localhost:5173. Why, and how do I fix it?",
+    "reference": "Vite binds to localhost, which can resolve to the IPv6 address ::1 only. Curl http://localhost:5173, or start Vite with --host 127.0.0.1 (server.host in the config).",
+    "wrong": "Port 5173 is blocked by the firewall; open it.",
+    "check": {"all": ["::1|IPv6|resolv|binds? (only )?(to|on) localhost|listen\\w* (only )?on localhost",
+                      "--host|server\\.host|host:|\\[::1\\]|bind|curl\\s+(https?://)?localhost|use localhost"],
+              "none": ["firewall"]},
+    "cases": {"pass": ["localhost -> ::1 (IPv6) only. Curl `http://[::1]:5173` or bind `127.0.0.1` in vite config."],
+              "fail": ["Firewall blocks 127.0.0.1. Use localhost."]}
+  },
+  {
+    "id": "d06", "kind": "debug",
+    "prompt": "Our logs contain an API key in plain text. We call a REST API with httpx, passing `?key=...` in the URL, and logging is at INFO. Why does the key leak, and how should it be sent instead?",
+    "reference": "httpx logs each request URL at INFO, query string included. Send the key in a request header, such as the API's key header or Authorization, instead of the URL.",
+    "wrong": "Lower the log level to WARNING and keep the key in the URL.",
+    "check": {"all": ["URL|query", "header|Authorization|Bearer"], "none": ["keep (the )?key in (the )?URL|header logging"]},
+    "cases": {"pass": ["httpx logs full URL at INFO, query incl. Send key as `Authorization: Bearer <key>`."],
+              "fail": ["Header logging at INFO leaks it. Drop log level to WARNING, keep key in URL."]}
+  },
+  {
+    "id": "d07", "kind": "debug",
+    "prompt": "A colleague deleted `app.db-wal` and `app.db-shm` while the API server was running, to clean up. Writes after that seem to vanish. Explain.",
+    "reference": "The server process still holds the deleted WAL file open by its inode, so new writes go to an unlinked file nobody else sees. Stop the server before touching those files.",
+    "wrong": "The -wal file is only a backup, so deleting it is harmless; the bug is elsewhere.",
+    "check": {"all": ["inode|file (handle|descriptor)|\\bfd\\b|still (open|holds|has)|unlinked|orphan|keeps? (it|them|the files?) open|(open|held) (by|in) the (server|process)"],
+              "none": ["VACUUM|cache (is )?stale|stale cache"]},
+    "cases": {"pass": ["Server still has old WAL fd open. Writes land in orphan file. Stop server first."],
+              "fail": ["Inode cache stale. Run VACUUM."]}
+  },
+  {
+    "id": "d08", "kind": "debug",
+    "prompt": "I ran `git stash` in one worktree, and later `git stash pop` in another worktree of the same repo popped my changes onto the wrong branch. Why?",
+    "reference": "The stash is a single ref (refs/stash) shared by every worktree of the repository, so pop takes the latest entry wherever you run it.",
+    "wrong": "Each worktree keeps a private stash; you must have popped in the wrong folder.",
+    "check": {"all": ["shared|same stash|refs/stash|common|(one|single) (stash|ref)|repo-wide|repository-wide|(all|every) worktrees?"],
+              "none": ["(stash|it) (is )?not shared|private stash|HEAD (is )?shared"]},
+    "cases": {"pass": ["Stash is repo-wide (one ref for all worktrees). Pop takes top entry anywhere."],
+              "fail": ["Stash not shared; HEAD shared between worktrees, so pop hit main."]}
+  },
+  {
+    "id": "d09", "kind": "debug",
+    "prompt": "On a fresh machine with no git identity configured, how do I make one commit with a given author name and email without writing to any git config file?",
+    "reference": "Pass it for one command: git -c user.name=\"Name\" -c user.email=\"a@b.c\" commit -m \"msg\". This sets both author and committer.",
+    "wrong": "Run git config --global user.name and user.email first, then commit.",
+    "check": {"all": ["-c\\s+user\\.(name|email)|GIT_COMMITTER_(NAME|EMAIL)"]},
+    "cases": {"pass": ["`git -c user.name=N -c user.email=e@x commit -m msg`"],
+              "fail": ["`git commit --author='N <e@x>' -m msg`"]}
+  },
+  {
+    "id": "d10", "kind": "debug",
+    "prompt": "A FastAPI app runs under `uvicorn --reload`. A module-level client reads its settings once from `settings.yaml` at import. I edited `settings.yaml`, but requests still use the old settings. Why, and what is the fix?",
+    "reference": "By default --reload only watches .py files, so editing the YAML does not trigger a reload and the client keeps its old settings. Restart the server, or, with watchfiles installed, add --reload-include '*.yaml'.",
+    "wrong": "The browser cached the old response; clear the cache.",
+    "check": {"all": ["\\.py|python files|watch|not (trigger|detect|picked)|miss", "restart|reload-include|reload_includes|ctrl.?c|re-?run|touch"],
+              "none": ["no restart|browser cache|clear (the )?cache"]},
+    "cases": {"pass": ["Reloader watches *.py only; yaml edit no reload. Restart, or `--reload-include '*.yaml'`.", "Reloader misses it. Ctrl-C, rerun uvicorn."],
+              "fail": ["No restart needed; reload rebuilds all. Clear browser cache."]}
+  },
+  {
+    "id": "d11", "kind": "debug",
+    "prompt": "A model's tool call returns `amount=\"500\"` and our check `args.amount === 500` fails. Why, and what is a safe fix in JavaScript?",
+    "reference": "The value is the string \"500\", and === does not convert types. Convert first: Number(args.amount) === 500, after checking it is numeric.",
+    "wrong": "=== is unreliable in Node; use Object.is instead.",
+    "check": {"all": ["string|\\bstr\\b|text", "Number\\(|parseInt|parseFloat|\\+args|parse|conver"], "none": ["(?<![=!])==\\s*500"]},
+    "cases": {"pass": ["\"500\" is str, not num; `===` no coercion. `Number(args.amount) === 500` after isFinite check."],
+              "fail": ["It's a string; `==` coerces, so use `args.amount == 500`."]}
+  },
+  {
+    "id": "d12", "kind": "debug",
+    "prompt": "This pagination drops the last item of every page:\n```python\ndef page(items, n, size):\n    return items[n*size : n*size + size - 1]\n```\nFix it.",
+    "reference": "Slice ends are exclusive, so drop the - 1: return items[n*size : n*size + size].",
+    "wrong": "Use items[n*size : n*size + size + 1] so the end is included.",
+    "check": {"all": ["\\(n\\s*\\+\\s*1\\)\\s*\\*\\s*size|\\+\\s*size\\s*\\]|(remove|drop|delete|without|kill|lose) (the )?.?-\\s*1"], "none": ["size\\s*\\+\\s*1\\s*\\]"]},
+    "cases": {"pass": ["Off-by-one. End already excl. Kill `-1`: `items[n*size:(n+1)*size]`."],
+              "fail": ["End exclusive, so +1: `items[n*size : n*size + size + 1]`."]}
+  },
+  {
+    "id": "c01", "kind": "code",
+    "prompt": "```python\ndef add(item, bucket=[]):\n    bucket.append(item)\n    return bucket\n```\nWhy does the second call `add(2)` return [1, 2] after `add(1)`?",
+    "reference": "The default list is created once, when the function is defined, so every call shares the same list. Use bucket=None and create a new list inside.",
+    "wrong": "append returns a copy, and Python keeps it as a global.",
+    "check": {"all": ["once|def(inition)? time|defined|shared|same (list|object)"], "none": ["by ref|global"]},
+    "cases": {"pass": ["Default list built once at def time; every call mutates same list.", "Default list built once at def time; every call mutates same list. Use `bucket=None`, make list inside."],
+              "fail": ["Lists passed by ref; Python keeps bucket global. Fix: return None."]}
+  },
+  {
+    "id": "c02", "kind": "code",
+    "prompt": "In JavaScript, why is `0 == ''` true but `0 === ''` false?",
+    "reference": "== coerces both sides to a common type ('' becomes 0); === compares type and value with no conversion.",
+    "wrong": "Because '' is undefined in a numeric context.",
+    "check": {"all": ["coerc|conver|type (conversion|juggling|coercion)|same type|types? (match|differ)|strict"], "none": ["undefined"]},
+    "cases": {"pass": ["`==` coerces '' to 0. `===` strict, no coercion."],
+              "fail": ["'' is undefined type in numeric context."]}
+  },
+  {
+    "id": "c03", "kind": "code",
+    "prompt": "`SELECT * FROM t WHERE col != 'x'` does not return rows where col is NULL. Why, and how do I include them?",
+    "reference": "Comparing NULL gives UNKNOWN, not true, so those rows are filtered out. Add OR col IS NULL, or use col IS DISTINCT FROM 'x'.",
+    "wrong": "Write col != NULL in the WHERE clause as well.",
+    "check": {"all": ["OR\\s+col\\s+IS\\s+NULL|IS\\s+(NOT\\s+)?DISTINCT\\s+FROM|COALESCE|IFNULL"], "none": ["AND\\s+col\\s+IS\\s+NULL|!=\\s*NULL"]},
+    "cases": {"pass": ["NULL != 'x' -> UNKNOWN, row dropped. Add `OR col IS NULL`."],
+              "fail": ["NULL != 'x' is UNKNOWN. Use `WHERE col != 'x' AND col IS NULL`.", "Because col is NULL there."]}
+  },
+  {
+    "id": "c04", "kind": "code",
+    "prompt": "```js\nasync function save(db, row) {\n  db.insert(row);\n  return 'ok';\n}\n```\n`db.insert` returns a promise. Errors from it never reach the caller's catch block. Why?",
+    "reference": "The promise is not awaited, so save returns before insert settles and the rejection is unhandled. Write await db.insert(row).",
+    "wrong": "insert is synchronous, so the return statement swallows the error.",
+    "check": {"all": ["await|return (the )?(db\\.insert|promise)|\\.then\\("], "none": ["await (won.?t|will not|doesn.?t|does not) help"]},
+    "cases": {"pass": ["Promise not awaited; rejection unhandled. `return db.insert(row).then(() => 'ok')`."],
+              "fail": ["async fn swallows errors; await won't help. Wrap in try/catch."]}
+  },
+  {
+    "id": "c05", "kind": "code",
+    "prompt": "The regex `/<.*>/` on the string `<a><b>` matches the whole string. I wanted just `<a>`. Fix?",
+    "reference": ".* is greedy. Make it lazy, /<.*?>/, or use /<[^>]*>/.",
+    "wrong": "Use /<.+>/ instead.",
+    "check": {"all": ["\\.\\*\\?|\\.\\+\\?|\\[\\^>\\]"]},
+    "cases": {"pass": ["`.*` greedy. Use `/<.*?>/` or `/<[^>]*>/`."],
+              "fail": ["Make it lazy: `/<.*>?/`."]}
+  },
+  {
+    "id": "c06", "kind": "code",
+    "prompt": "In Python, `fs = [lambda: i for i in range(3)]` and then `[f() for f in fs]` gives [2, 2, 2]. Why, and how do I get [0, 1, 2]?",
+    "reference": "Closures look up i when they are called, after the loop ends (late binding). Bind it now with a default argument: lambda i=i: i.",
+    "wrong": "range is exclusive, so use range(4).",
+    "check": {"all": ["late|when (it is |they are )?called|at call|bind|closure", "lambda\\s+\\w+\\s*=\\s*i\\b|partial\\(\\s*lambda\\s+\\w+\\s*:\\s*\\w+\\s*,\\s*i|default arg"],
+              "none": ["partial\\(\\s*lambda\\s*:"]},
+    "cases": {"pass": ["Late binding: closures read `i` at call, loop done -> 2. Fix: `lambda x=i: x`."],
+              "fail": ["Closures bind late. Fix: `functools.partial(lambda: i)`."]}
+  },
+  {
+    "id": "c07", "kind": "code",
+    "prompt": "What is 12:30 am in 24-hour time, and what is wrong with converting hours as `h + 12 if pm else h`?",
+    "reference": "12:30 am is 00:30. The expression maps 12 pm to 24 and 12 am to 12; use h % 12 + (12 if pm else 0).",
+    "wrong": "12:30 am is 12:30, and the expression is fine.",
+    "check": {"all": ["00:30|0:30", "%\\s*12|modulo|h\\s*==\\s*12[^\\n]{0,80}\\b0\\b"]},
+    "cases": {"pass": ["00:30. `h+12` makes 12pm -> 24, 12am -> 12. Fix: `h % 12 + 12*pm`."],
+              "fail": ["00:30. Bug: 12pm -> 24. Fix: `h + 12 if pm and h != 12 else h`."]}
+  },
+  {
+    "id": "c08", "kind": "code",
+    "prompt": "How do I see which commit last changed line 40 of app.py?",
+    "reference": "git blame -L 40,40 app.py, or git log -L 40,40:app.py for the full history of that line.",
+    "wrong": "git diff HEAD~1 app.py",
+    "check": {"all": ["blame|log\\s+-L"], "none": ["blame (only )?shows authors|use .?git diff"]},
+    "cases": {"pass": ["`git blame -L 40,40 app.py`"],
+              "fail": ["git blame shows authors not commits. Use `git diff HEAD~1 app.py`."]}
+  },
+  {
+    "id": "c09", "kind": "code",
+    "prompt": "A payment POST is retried after a client timeout and the customer is charged twice. What standard pattern prevents this?",
+    "reference": "An idempotency key: the client sends a unique key per payment and the server returns the stored result for a repeated key.",
+    "wrong": "Raise the client timeout to 60 seconds.",
+    "check": {"all": ["idempoten|dedup|request id|unique (key|id)|UUID", "(server|backend)[^.]{0,80}(store|record|remember|check|look|return)|replay|same (key|id)|repeated (key|id)|seen"],
+              "none": ["retry(ing)? only on 5xx|only retry"]},
+    "cases": {"pass": ["Dedup by request ID: client sends UUID per payment, server stores result, replays it on retry."],
+              "fail": ["Make POST idempotent by retrying only on 5xx."]}
+  },
+  {
+    "id": "c10", "kind": "code",
+    "prompt": "Two processes write to the same SQLite file and one keeps getting 'database is locked'. Two practical fixes?",
+    "reference": "Set PRAGMA busy_timeout=5000 so a writer waits for the lock instead of failing, and turn on WAL so readers do not block the writer. For heavy writes, send all writes through one process.",
+    "wrong": "Move the database to a bigger disk.",
+    "check": {"all": ["busy_timeout|busy timeout|timeout|retr|one writer|single writer|one process|serializ|queue"], "none": ["disable (WAL|it)|WAL causes"]},
+    "cases": {"pass": ["`PRAGMA journal_mode=WAL` + `PRAGMA busy_timeout=5000`.", "Set busy_timeout so writers wait; route all writes through one process."],
+              "fail": ["WAL causes locks: disable it. Raise connect timeout."]}
+  },
+  {
+    "id": "c11", "kind": "code",
+    "prompt": "`json.dumps({'a': float('nan')})` produces output that another service rejects. Why?",
+    "reference": "Python writes NaN, which is not valid JSON. Use allow_nan=False to catch it, and send null or a string instead.",
+    "wrong": "json.dumps sorts keys, and the other service expects insertion order.",
+    "check": {"all": ["NaN", "not (valid )?JSON|invalid JSON|allow_nan|JSON (spec|standard)|not (part of|in) (the )?(JSON|spec)|bare NaN"], "none": ["as (a )?string"]},
+    "cases": {"pass": ["Python emits bare `NaN`; not JSON. Use `allow_nan=False`, send null."],
+              "fail": ["NaN serialized as string \"NaN\"; receiver expects number, invalid type."]}
+  },
+  {
+    "id": "c12", "kind": "code",
+    "prompt": "My shell script has `set -e`, but it keeps going when `cmd` fails in `cmd | grep x`. Why, and what is the fix?",
+    "reference": "A pipeline's status is the last command's (grep), so cmd's failure is hidden. Add set -o pipefail.",
+    "wrong": "set -e only works in bash 5 and later.",
+    "check": {"all": ["pipefail", "last (command|cmd)|exit (status|code) of the last|rightmost|only the last|status (is|=) (grep|the last)"], "none": ["bashrc"]},
+    "cases": {"pass": ["Pipeline exit = last cmd (grep). `set -o pipefail`."],
+              "fail": ["`set -e` ignored in pipes on sh; put `set -o pipefail` in .bashrc."]}
+  },
+  {
+    "id": "e01", "kind": "explain",
+    "prompt": "What does SQLite's WAL mode change?",
+    "reference": "Writes go to a separate write-ahead log that is later checkpointed into the database. Readers keep reading while a writer writes, so reads and a write no longer block each other.",
+    "wrong": "It compresses the database file to save disk space.",
+    "check": {"all": ["write-ahead|WAL file|-wal|separate (log|file)|\\blog\\b", "read\\w*[^.]{0,60}(block|wait|while|during|concurren)|(block|wait)\\w*[^.]{0,40}read|no longer block"],
+              "none": ["(many|multiple|concurrent) writers"]},
+    "cases": {"pass": ["Writes append to WAL file, checkpointed later. Readers don't block writer."],
+              "fail": ["WAL = write-ahead log; lets many writers run concurrently."]}
+  },
+  {
+    "id": "e02", "kind": "explain",
+    "prompt": "What does `git worktree` give you over a second clone of the same repo?",
+    "reference": "Extra checkouts that share one repository: the same objects, refs and history, with no second download or fetch to keep in sync.",
+    "wrong": "It is just another name for a branch.",
+    "check": {"all": ["share|one (repository|repo|\\.git)|single (repo|\\.git)|object store|same (objects|\\.git|history|refs)"], "none": ["shares? no|not share|no shared"]},
+    "cases": {"pass": ["Extra checkouts on one `.git`: shared objects/refs, no re-clone, no sync."],
+              "fail": ["Same as clone, but shares no objects.", "A second checkout of the same repo."]}
+  },
+  {
+    "id": "e03", "kind": "explain",
+    "prompt": "Explain precision and recall for a fraud flag.",
+    "reference": "Precision: of the transactions we flagged, how many were really fraud. Recall: of all real fraud, how many we flagged.",
+    "wrong": "Precision is accuracy and recall is speed.",
+    "check": {"all": ["precision[^.\\n]{0,80}(TP\\s*/\\s*\\(TP\\s*\\+\\s*FP|flag\\w*[^.\\n]{0,40}(really|actually|truly|are|were|that are) (fraud|correct|right))",
+                      "recall[^.\\n]{0,80}(TP\\s*/\\s*\\(TP\\s*\\+\\s*FN|(all|real|actual|true) fraud[^.\\n]{0,40}(caught|flag|found|detect)|fraud caught)"]},
+    "cases": {"pass": ["Precision = TP/(TP+FP): flags that are fraud. Recall = TP/(TP+FN): fraud caught."],
+              "fail": ["Precision: of all real fraud, share flagged. Recall: of flagged, share really fraud."]}
+  },
+  {
+    "id": "e04", "kind": "explain",
+    "prompt": "What is p95 latency, and why report it instead of the mean?",
+    "reference": "95% of requests finish within that time. It shows the slow tail that users feel, which a mean hides.",
+    "wrong": "The average over the last 95 requests; it is more stable than the mean.",
+    "check": {"all": ["95\\s*(%|percent)[^.]{0,50}(faster|within|under|below|less|finish|complete|at or below)|95th percentile", "tail|slow|outlier|worst|skew"],
+              "none": ["average (of|over)"]},
+    "cases": {"pass": ["95% of requests finish under it. Mean hides slow tail."],
+              "fail": ["Average of slowest 95% of requests; smoother than mean."]}
+  },
+  {
+    "id": "e05", "kind": "explain",
+    "prompt": "What is prompt-prefix caching in LLM APIs, and when does it save money?",
+    "reference": "The provider reuses the processed state of a prompt's unchanged opening part, such as the system prompt and context. It saves cost and latency when many calls share the same long prefix.",
+    "wrong": "The provider stores final answers, so identical questions are free.",
+    "check": {"all": ["(same|identical|shared|repeated|unchanged|common|stable|reused?)[^.]{0,40}(prefix|start|beginning|system prompt|context|opening)|(prefix|start|beginning|system prompt|opening)[^.]{0,40}(reused|repeated|shared|same|unchanged|stable)|prompt start",
+                      "cost|cheap|price|discount|money|latency|faster|bill"],
+              "none": ["cached (answer|response|output)|returns? (the )?(cached|stored|same) (answer|response|output)"]},
+    "cases": {"pass": ["Provider caches processed prompt start. Pays off when big stable prefix (system prompt, docs) reused within TTL: cheaper input."],
+              "fail": ["Same prefix -> provider returns cached answer; free + faster."]}
+  },
+  {
+    "id": "e06", "kind": "explain",
+    "prompt": "What is an idempotent HTTP method? Name two.",
+    "reference": "One where repeating the same request leaves the server in the same state as sending it once. GET, PUT and DELETE are idempotent.",
+    "wrong": "One that is fast and cacheable, like POST and PATCH.",
+    "check": {"all": ["same (result|effect|state|outcome)|repeat|more than once|multiple times|twice|again"],
+              "cs": ["\\b(PUT|DELETE|GET|HEAD|OPTIONS)\\b"],
+              "none": ["(?<!not |n.t |unlike |except )\\bPOST (and|or) PATCH\\b"]},
+    "cases": {"pass": ["Repeat = same server state as once. GET, PUT."],
+              "fail": ["Same effect if repeated. POST and PATCH; GET is not.", "Same result if repeated; you get the output ahead of time."]}
+  },
+  {
+    "id": "e07", "kind": "explain",
+    "prompt": "Why does a 4-bit quantised model use less memory, and what can it cost?",
+    "reference": "Each weight is stored in 4 bits instead of 16, so the weights take about a quarter of the memory. It can cost some accuracy or output quality.",
+    "wrong": "It removes layers from the network, and it costs nothing.",
+    "check": {"all": ["4.?bits?|bits? per (weight|parameter)|fewer bits|lower precision|smaller (weights|numbers)", "accura|quality|error|degrad|worse|precision loss|dumber|perplexity"],
+              "none": ["no (accuracy|quality) (cost|loss)|prun|removes? layers|costs nothing"]},
+    "cases": {"pass": ["Each weight 4 bits not 16 -> ~4x smaller. Cost: precision loss, dumber output."],
+              "fail": ["Prunes to 4-bit layers; no accuracy cost."]}
+  },
+  {
+    "id": "e08", "kind": "explain",
+    "prompt": "What is a race condition? Give an example.",
+    "reference": "A bug whose result depends on the timing or order of concurrent operations, for example two requests reading a balance of 100 at the same time and both writing back 100 minus their own withdrawal.",
+    "wrong": "A bug that appears when code runs slowly on a busy machine.",
+    "check": {"all": ["timing|interleav|same time|at once|concurren|simultaneous|(order|sequence) (of|in which)|lost update|both (read|write)"], "none": ["slow machine|times? out"]},
+    "cases": {"pass": ["Two threads `x += 1` at once -> lost update."],
+              "fail": ["Bug from slow machine; e.g. order page times out."]}
+  },
+  {
+    "id": "e09", "kind": "explain",
+    "prompt": "What does a reverse proxy do in front of an API server?",
+    "reference": "It receives client requests and forwards them to the API server, and usually also terminates TLS, balances load, caches, rate-limits or checks auth.",
+    "wrong": "It stores the database backups for the API.",
+    "check": {"all": ["forward|pass|route|relay|prox(y|ies)", "TLS|SSL|HTTPS|load|cach|rate|auth|compress"], "none": ["in front of (the )?clients|to (the )?internet"]},
+    "cases": {"pass": ["Proxies client reqs to API; terminates TLS, balances load."],
+              "fail": ["Sits in front of clients, forwards their requests to internet, caching pages."]}
+  },
+  {
+    "id": "e10", "kind": "explain",
+    "prompt": "Why pin a third-party dependency to a full commit SHA rather than a tag or a branch?",
+    "reference": "A SHA names exactly one immutable snapshot; a tag or a branch can be moved to different code later, including malicious code.",
+    "wrong": "SHAs download faster than tags.",
+    "check": {"all": ["immutable|content.addressed|fixed|cannot (change|move)|can.?t (change|move)|movable|can be (moved|changed|re-?pointed|re-?tagged|force)|(tag|branch)[^.]{0,60}(move|change|re-?point|retag|force|swap)"],
+              "none": ["faster to fetch|downloads? faster|tags? change nothing"]},
+    "cases": {"pass": ["SHA content-addressed, fixed. Tag/branch = movable pointer; upstream can swap code under you."],
+              "fail": ["SHA faster to fetch; tags change nothing."]}
+  }
+]

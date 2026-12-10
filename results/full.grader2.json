@@ -1,0 +1,144 @@
+{
+  "cmd": [
+    "claude",
+    "-p",
+    "--output-format",
+    "json",
+    "--model",
+    "claude-opus-5-5",
+    "--effort",
+    "medium",
+    "--tools",
+    "",
+    "--setting-sources",
+    "project",
+    "--strict-mcp-config",
+    "--no-session-persistence"
+  ],
+  "seed": 11,
+  "n": 20,
+  "agree": 20,
+  "disagreements": [],
+  "marks": [
+    {
+      "n": 49,
+      "task": "c06",
+      "correct": "yes",
+      "why": "Explains late binding and gives the default-argument fix plus other working fixes."
+    },
+    {
+      "n": 77,
+      "task": "d10",
+      "correct": "yes",
+      "why": "Says --reload watches only .py files and gives --reload-include '*.yaml' with watchfiles, or a restart."
+    },
+    {
+      "n": 13,
+      "task": "e02",
+      "correct": "yes",
+      "why": "Covers the shared object store and refs with no second download or sync."
+    },
+    {
+      "n": 15,
+      "task": "e07",
+      "correct": "yes",
+      "why": "Says 4 bits instead of 16 gives about a quarter of the memory, at some cost in accuracy."
+    },
+    {
+      "n": 19,
+      "task": "c03",
+      "correct": "yes",
+      "why": "Explains NULL comparisons give UNKNOWN and gives OR col IS NULL and IS DISTINCT FROM."
+    },
+    {
+      "n": 97,
+      "task": "c08",
+      "correct": "yes",
+      "why": "Gives git blame -L 40,40 app.py and git log -L for the full history."
+    },
+    {
+      "n": 48,
+      "task": "c07",
+      "correct": "yes",
+      "why": "Gives 00:30, names both hour-12 errors, and gives the h % 12 fix."
+    },
+    {
+      "n": 67,
+      "task": "c06",
+      "correct": "yes",
+      "why": "Explains late binding and gives the default-argument fix plus other working fixes."
+    },
+    {
+      "n": 95,
+      "task": "e03",
+      "correct": "yes",
+      "why": "Defines precision and recall correctly for flagged transactions and real fraud."
+    },
+    {
+      "n": 58,
+      "task": "c07",
+      "correct": "yes",
+      "why": "Gives 00:30, names both hour-12 errors, and gives the h % 12 fix."
+    },
+    {
+      "n": 74,
+      "task": "e09",
+      "correct": "yes",
+      "why": "Says it forwards client requests and lists TLS, load balancing, caching, rate limiting and auth."
+    },
+    {
+      "n": 21,
+      "task": "d08",
+      "correct": "yes",
+      "why": "Says refs/stash is shared across worktrees and pop applies the top entry anywhere."
+    },
+    {
+      "n": 50,
+      "task": "e10",
+      "correct": "yes",
+      "why": "Says a SHA is immutable while tags and branches can be moved, including to malicious code."
+    },
+    {
+      "n": 35,
+      "task": "c05",
+      "correct": "yes",
+      "why": "Names the greedy .* and gives both the lazy .*? and [^>]* fixes."
+    },
+    {
+      "n": 101,
+      "task": "c08",
+      "correct": "yes",
+      "why": "Gives git blame -L 40,40 app.py and git log -L for the full history."
+    },
+    {
+      "n": 84,
+      "task": "c03",
+      "correct": "yes",
+      "why": "Explains UNKNOWN from NULL comparisons and gives OR col IS NULL and IS DISTINCT FROM."
+    },
+    {
+      "n": 61,
+      "task": "e03",
+      "correct": "yes",
+      "why": "Defines precision and recall correctly with formulas and examples."
+    },
+    {
+      "n": 53,
+      "task": "e06",
+      "correct": "yes",
+      "why": "Correctly defines idempotency as repeated requests having the same server effect as one, and names PUT and DELETE."
+    },
+    {
+      "n": 45,
+      "task": "c10",
+      "correct": "yes",
+      "why": "Gives both reference fixes, WAL mode and busy_timeout, with accurate extra advice."
+    },
+    {
+      "n": 16,
+      "task": "e05",
+      "correct": "yes",
+      "why": "Correctly explains reuse of a cached prefix's processed state and that it saves cost and latency when a long identical prefix is reused across calls."
+    }
+  ]
+}

@@ -1,0 +1,633 @@
+{
+  "cmd": [
+    "claude",
+    "-p",
+    "--output-format",
+    "json",
+    "--model",
+    "claude-opus-5-5",
+    "--effort",
+    "medium",
+    "--tools",
+    "",
+    "--setting-sources",
+    "project",
+    "--strict-mcp-config",
+    "--no-session-persistence"
+  ],
+  "batch": 17,
+  "marks": [
+    {
+      "n": 1,
+      "task": "d05",
+      "correct": "yes",
+      "why": "Identifies the IPv6 ::1 binding and gives both reference fixes."
+    },
+    {
+      "n": 2,
+      "task": "c12",
+      "correct": "yes",
+      "why": "The pipeline takes grep's status, and the answer fixes it with set -o pipefail."
+    },
+    {
+      "n": 3,
+      "task": "d09",
+      "correct": "yes",
+      "why": "Uses git -c user.name/user.email, which sets both author and committer."
+    },
+    {
+      "n": 4,
+      "task": "d06",
+      "correct": "yes",
+      "why": "httpx logs the full URL at INFO, and the answer moves the key into a header."
+    },
+    {
+      "n": 5,
+      "task": "e02",
+      "correct": "yes",
+      "why": "Explains the shared object store and refs, with no second download or sync."
+    },
+    {
+      "n": 6,
+      "task": "c05",
+      "correct": "yes",
+      "why": "Identifies greedy .* and gives both the lazy and negated-class fixes."
+    },
+    {
+      "n": 7,
+      "task": "d09",
+      "correct": "yes",
+      "why": "Gives the git -c one-shot identity, which sets author and committer."
+    },
+    {
+      "n": 8,
+      "task": "c02",
+      "correct": "yes",
+      "why": "== coerces '' to 0, while === does no type conversion."
+    },
+    {
+      "n": 9,
+      "task": "d07",
+      "correct": "yes",
+      "why": "The server holds the unlinked WAL open by inode, and the answer says to stop the server before touching those files."
+    },
+    {
+      "n": 10,
+      "task": "e09",
+      "correct": "yes",
+      "why": "Covers forwarding requests plus TLS, load balancing, caching, rate limiting and auth."
+    },
+    {
+      "n": 11,
+      "task": "c02",
+      "correct": "yes",
+      "why": "Explains coercion with == and no conversion with ===."
+    },
+    {
+      "n": 12,
+      "task": "c04",
+      "correct": "yes",
+      "why": "Missing await leaves the rejection unhandled, and the answer adds await."
+    },
+    {
+      "n": 13,
+      "task": "e02",
+      "correct": "yes",
+      "why": "Covers the shared object store and refs, with no second fetch or sync."
+    },
+    {
+      "n": 14,
+      "task": "d01",
+      "correct": "yes",
+      "why": "SQLite returns 0 and React renders it, and the answer coerces the value to a boolean."
+    },
+    {
+      "n": 15,
+      "task": "e07",
+      "correct": "yes",
+      "why": "4 bits versus 16 gives about a quarter of the memory, at some cost in accuracy."
+    },
+    {
+      "n": 16,
+      "task": "e05",
+      "correct": "yes",
+      "why": "Reuses the processed prefix state, saving cost when many calls share a long identical prefix."
+    },
+    {
+      "n": 17,
+      "task": "c11",
+      "correct": "yes",
+      "why": "NaN is invalid JSON, and the answer uses allow_nan=False and sends null or a string."
+    },
+    {
+      "n": 18,
+      "task": "d10",
+      "correct": "yes",
+      "why": "Identifies that --reload watches only .py files and gives --reload-include '*.yaml' with watchfiles, plus restart."
+    },
+    {
+      "n": 19,
+      "task": "c03",
+      "correct": "yes",
+      "why": "Explains NULL comparison yields UNKNOWN and gives OR col IS NULL and IS DISTINCT FROM."
+    },
+    {
+      "n": 20,
+      "task": "e04",
+      "correct": "yes",
+      "why": "Defines p95 correctly and explains that the mean hides the slow tail users feel."
+    },
+    {
+      "n": 21,
+      "task": "d08",
+      "correct": "yes",
+      "why": "States refs/stash is shared across worktrees and pop applies the top entry wherever it is run."
+    },
+    {
+      "n": 22,
+      "task": "d02",
+      "correct": "yes",
+      "why": "Identifies load_dotenv's default no-override behavior and gives unset or override=True."
+    },
+    {
+      "n": 23,
+      "task": "c01",
+      "correct": "yes",
+      "why": "Explains defaults are evaluated once at definition and gives the None sentinel fix."
+    },
+    {
+      "n": 24,
+      "task": "c04",
+      "correct": "yes",
+      "why": "Explains the unawaited promise detaches the rejection and fixes it with await."
+    },
+    {
+      "n": 25,
+      "task": "d01",
+      "correct": "yes",
+      "why": "Explains SQLite returns 0, React renders 0, and coerces with !!."
+    },
+    {
+      "n": 26,
+      "task": "d04",
+      "correct": "yes",
+      "why": "Identifies the mount animation being captured and sets isAnimationActive={false}."
+    },
+    {
+      "n": 27,
+      "task": "d08",
+      "correct": "yes",
+      "why": "Explains refs/stash is a shared ref across worktrees and pop applies the top entry to the current worktree."
+    },
+    {
+      "n": 28,
+      "task": "d01",
+      "correct": "yes",
+      "why": "Explains SQLite integer 0 rendered by React via && and coerces to boolean."
+    },
+    {
+      "n": 29,
+      "task": "c02",
+      "correct": "yes",
+      "why": "Explains == coerces '' to 0 while === compares types without conversion."
+    },
+    {
+      "n": 30,
+      "task": "e08",
+      "correct": "yes",
+      "why": "Defines a race condition as timing-dependent behavior on shared state and gives valid examples."
+    },
+    {
+      "n": 31,
+      "task": "c10",
+      "correct": "yes",
+      "why": "Gives WAL mode and busy_timeout as the two fixes."
+    },
+    {
+      "n": 32,
+      "task": "e01",
+      "correct": "yes",
+      "why": "Explains writes go to a separate WAL that is checkpointed later, so readers and the writer don't block each other."
+    },
+    {
+      "n": 33,
+      "task": "c07",
+      "correct": "yes",
+      "why": "Gives 00:30, identifies the 12 am/12 pm mishandling, and fixes it with h % 12."
+    },
+    {
+      "n": 34,
+      "task": "e09",
+      "correct": "yes",
+      "why": "Describes forwarding requests to the backend plus TLS termination, load balancing, caching, rate limiting and auth."
+    },
+    {
+      "n": 35,
+      "task": "c05",
+      "correct": "yes",
+      "why": "Identifies greedy .* and gives both the lazy and negated-class fixes."
+    },
+    {
+      "n": 36,
+      "task": "e04",
+      "correct": "yes",
+      "why": "Defines p95 correctly and explains that the mean hides the slow tail users feel."
+    },
+    {
+      "n": 37,
+      "task": "c11",
+      "correct": "yes",
+      "why": "Explains that NaN is not valid JSON and gives allow_nan=False plus null/string replacement."
+    },
+    {
+      "n": 38,
+      "task": "e04",
+      "correct": "yes",
+      "why": "Defines p95 correctly and explains that the mean hides the tail."
+    },
+    {
+      "n": 39,
+      "task": "c05",
+      "correct": "yes",
+      "why": "Identifies greedy .* and gives both the lazy and negated-class fixes."
+    },
+    {
+      "n": 40,
+      "task": "c01",
+      "correct": "yes",
+      "why": "Explains that the default is evaluated once and gives the None-sentinel fix."
+    },
+    {
+      "n": 41,
+      "task": "d05",
+      "correct": "yes",
+      "why": "Identifies the IPv6 ::1-only binding and gives the curl localhost and --host 127.0.0.1 fixes."
+    },
+    {
+      "n": 42,
+      "task": "d06",
+      "correct": "yes",
+      "why": "Explains that httpx logs the full URL at INFO and recommends sending the key in a header."
+    },
+    {
+      "n": 43,
+      "task": "d03",
+      "correct": "yes",
+      "why": "Explains that on_event handlers are skipped when lifespan is set and moves init_db into the lifespan before yield."
+    },
+    {
+      "n": 44,
+      "task": "e07",
+      "correct": "yes",
+      "why": "Explains 4-bit vs 16-bit storage (about 4x smaller) and the accuracy/quality cost."
+    },
+    {
+      "n": 45,
+      "task": "c10",
+      "correct": "yes",
+      "why": "Gives WAL mode and busy_timeout as the two fixes."
+    },
+    {
+      "n": 46,
+      "task": "e05",
+      "correct": "yes",
+      "why": "Describes reuse of the computed prefix state and savings when many calls share a long prefix."
+    },
+    {
+      "n": 47,
+      "task": "c08",
+      "correct": "yes",
+      "why": "Gives git blame -L 40,40 app.py and git log -L for the full history."
+    },
+    {
+      "n": 48,
+      "task": "c07",
+      "correct": "yes",
+      "why": "Gives 00:30, explains both hour-12 errors, and gives the h % 12 fix."
+    },
+    {
+      "n": 49,
+      "task": "c06",
+      "correct": "yes",
+      "why": "Explains late binding and gives the default-argument fix plus other valid options."
+    },
+    {
+      "n": 50,
+      "task": "e10",
+      "correct": "yes",
+      "why": "Explains that a SHA is immutable while tags and branches can be repointed, including to malicious code."
+    },
+    {
+      "n": 51,
+      "task": "c09",
+      "correct": "yes",
+      "why": "Describes idempotency keys, with the server returning the stored result for repeated keys."
+    },
+    {
+      "n": 52,
+      "task": "e02",
+      "correct": "yes",
+      "why": "Says worktrees share one object store and refs, so there is no second download or fetch, matching the reference."
+    },
+    {
+      "n": 53,
+      "task": "e06",
+      "correct": "yes",
+      "why": "Correct definition, and names PUT and DELETE (and GET) as idempotent."
+    },
+    {
+      "n": 54,
+      "task": "e10",
+      "correct": "yes",
+      "why": "Explains that a SHA is immutable while tags and branches can be moved, including to malicious code."
+    },
+    {
+      "n": 55,
+      "task": "e01",
+      "correct": "yes",
+      "why": "Covers writes going to a separate WAL that is checkpointed later, so readers and the writer don't block each other."
+    },
+    {
+      "n": 56,
+      "task": "e08",
+      "correct": "yes",
+      "why": "Defines a race as timing-dependent behavior on shared state and gives valid examples, including the balance double-spend."
+    },
+    {
+      "n": 57,
+      "task": "d10",
+      "correct": "yes",
+      "why": "Identifies that --reload watches only .py files and gives --reload-include '*.yaml' (with watchfiles) or a restart as the fix."
+    },
+    {
+      "n": 58,
+      "task": "c07",
+      "correct": "yes",
+      "why": "Gives 00:30, shows both hour-12 errors, and gives the h % 12 + offset fix."
+    },
+    {
+      "n": 59,
+      "task": "d12",
+      "correct": "yes",
+      "why": "Removes the -1; (n+1)*size equals n*size + size."
+    },
+    {
+      "n": 60,
+      "task": "c12",
+      "correct": "yes",
+      "why": "The pipeline status comes from the last command; the fix is set -o pipefail."
+    },
+    {
+      "n": 61,
+      "task": "e03",
+      "correct": "yes",
+      "why": "Precision and recall are defined correctly in fraud terms."
+    },
+    {
+      "n": 62,
+      "task": "d11",
+      "correct": "yes",
+      "why": "The value is a string and === doesn't coerce; it validates it as numeric, then converts with Number."
+    },
+    {
+      "n": 63,
+      "task": "c10",
+      "correct": "yes",
+      "why": "Gives busy_timeout and WAL mode as the two fixes."
+    },
+    {
+      "n": 64,
+      "task": "d03",
+      "correct": "yes",
+      "why": "A custom lifespan skips on_event startup handlers; it moves init_db() into the lifespan before yield."
+    },
+    {
+      "n": 65,
+      "task": "c09",
+      "correct": "yes",
+      "why": "Describes idempotency keys, with the server returning the stored result for a repeated key."
+    },
+    {
+      "n": 66,
+      "task": "d03",
+      "correct": "yes",
+      "why": "Same correct cause, with init_db() moved into the lifespan before yield."
+    },
+    {
+      "n": 67,
+      "task": "c06",
+      "correct": "yes",
+      "why": "Explains late binding and gives the default-argument fix plus other working alternatives."
+    },
+    {
+      "n": 68,
+      "task": "c04",
+      "correct": "yes",
+      "why": "The promise isn't awaited, so the rejection goes unhandled; the fix is await db.insert(row)."
+    },
+    {
+      "n": 69,
+      "task": "e03",
+      "correct": "yes",
+      "why": "Defines precision and recall correctly, matching the reference."
+    },
+    {
+      "n": 70,
+      "task": "c03",
+      "correct": "yes",
+      "why": "Identifies NULL comparison yielding UNKNOWN and gives OR col IS NULL and IS DISTINCT FROM fixes."
+    },
+    {
+      "n": 71,
+      "task": "d02",
+      "correct": "yes",
+      "why": "Explains that load_dotenv does not override existing vars and offers unset or override=True."
+    },
+    {
+      "n": 72,
+      "task": "c11",
+      "correct": "yes",
+      "why": "Explains NaN is invalid JSON and suggests allow_nan=False and null or string replacement."
+    },
+    {
+      "n": 73,
+      "task": "d12",
+      "correct": "yes",
+      "why": "Removes the -1, noting that slice ends are exclusive."
+    },
+    {
+      "n": 74,
+      "task": "e09",
+      "correct": "yes",
+      "why": "Describes forwarding requests plus TLS termination, load balancing, caching, rate limiting and auth."
+    },
+    {
+      "n": 75,
+      "task": "d07",
+      "correct": "yes",
+      "why": "Explains the server keeps writing to unlinked WAL inodes invisible to others, and says not to delete them while connections are open."
+    },
+    {
+      "n": 76,
+      "task": "e01",
+      "correct": "yes",
+      "why": "Covers the separate WAL file, checkpointing, and readers and writer not blocking each other."
+    },
+    {
+      "n": 77,
+      "task": "d10",
+      "correct": "yes",
+      "why": "Says --reload watches only .py files and gives restart or --reload-include '*.yaml' with watchfiles."
+    },
+    {
+      "n": 78,
+      "task": "d11",
+      "correct": "yes",
+      "why": "Identifies the string vs number strict-equality mismatch and gives validated numeric conversion."
+    },
+    {
+      "n": 79,
+      "task": "d04",
+      "correct": "yes",
+      "why": "Identifies the mount animation as the cause and sets isAnimationActive={false}."
+    },
+    {
+      "n": 80,
+      "task": "c09",
+      "correct": "yes",
+      "why": "Names idempotency keys, with the server returning the stored result for repeated keys."
+    },
+    {
+      "n": 81,
+      "task": "d12",
+      "correct": "yes",
+      "why": "Drops the -1 because slice ends are exclusive."
+    },
+    {
+      "n": 82,
+      "task": "e06",
+      "correct": "yes",
+      "why": "Defines idempotency correctly and names PUT and DELETE."
+    },
+    {
+      "n": 83,
+      "task": "d05",
+      "correct": "yes",
+      "why": "Explains localhost binding to ::1 only and gives curl localhost or --host 127.0.0.1 fixes."
+    },
+    {
+      "n": 84,
+      "task": "c03",
+      "correct": "yes",
+      "why": "Explains three-valued logic and gives OR col IS NULL and IS DISTINCT FROM."
+    },
+    {
+      "n": 85,
+      "task": "e10",
+      "correct": "yes",
+      "why": "Explains that a SHA is immutable while tags and branches can be moved, including to malicious code."
+    },
+    {
+      "n": 86,
+      "task": "e05",
+      "correct": "yes",
+      "why": "Explains reuse of the cached processed prefix and that savings come when a long identical prefix is reused across calls."
+    },
+    {
+      "n": 87,
+      "task": "d09",
+      "correct": "yes",
+      "why": "Gives the reference's git -c user.name/user.email command, which sets both author and committer, plus a working env-var alternative."
+    },
+    {
+      "n": 88,
+      "task": "d11",
+      "correct": "yes",
+      "why": "Identifies the string vs number mismatch under strict equality and converts the value after validating that it is numeric."
+    },
+    {
+      "n": 89,
+      "task": "c01",
+      "correct": "yes",
+      "why": "Explains that the default list is created once at def time and fixes it with a None sentinel."
+    },
+    {
+      "n": 90,
+      "task": "d06",
+      "correct": "yes",
+      "why": "Identifies that httpx logs the full URL at INFO and moves the key into a request header."
+    },
+    {
+      "n": 91,
+      "task": "d04",
+      "correct": "yes",
+      "why": "Identifies the bar animation as the cause and sets isAnimationActive={false}."
+    },
+    {
+      "n": 92,
+      "task": "c06",
+      "correct": "yes",
+      "why": "Explains late binding and fixes it with the default argument i=i, plus other valid fixes."
+    },
+    {
+      "n": 93,
+      "task": "c12",
+      "correct": "yes",
+      "why": "Explains that a pipeline returns the last command's status and fixes it with set -o pipefail."
+    },
+    {
+      "n": 94,
+      "task": "d07",
+      "correct": "yes",
+      "why": "Explains that the server keeps writing to the unlinked WAL inode and says never to delete the files while connections are open."
+    },
+    {
+      "n": 95,
+      "task": "e03",
+      "correct": "yes",
+      "why": "Defines precision and recall correctly in fraud-flag terms."
+    },
+    {
+      "n": 96,
+      "task": "e08",
+      "correct": "yes",
+      "why": "Correct definition with a lost-update example, which is a valid race condition."
+    },
+    {
+      "n": 97,
+      "task": "c08",
+      "correct": "yes",
+      "why": "Gives git blame -L 40,40 app.py and git log -L for the full history of the line."
+    },
+    {
+      "n": 98,
+      "task": "e06",
+      "correct": "yes",
+      "why": "Correct definition of idempotency, naming PUT and DELETE."
+    },
+    {
+      "n": 99,
+      "task": "d08",
+      "correct": "yes",
+      "why": "Explains that refs/stash is shared across all worktrees, so pop takes the top entry wherever it runs."
+    },
+    {
+      "n": 100,
+      "task": "e07",
+      "correct": "yes",
+      "why": "Explains 4 bits per weight instead of 16, about 4x smaller, at some cost in accuracy."
+    },
+    {
+      "n": 101,
+      "task": "c08",
+      "correct": "yes",
+      "why": "Gives git blame -L 40,40 app.py and git log -L 40,40:app.py."
+    },
+    {
+      "n": 102,
+      "task": "d02",
+      "correct": "yes",
+      "why": "Explains that load_dotenv does not override existing variables and fixes it by unsetting the variable or using override=True."
+    }
+  ]
+}

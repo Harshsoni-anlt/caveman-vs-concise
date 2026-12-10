@@ -1,0 +1,28 @@
+{
+  "arms": {
+    "none": {
+      "graded": 34,
+      "correct": 34,
+      "tokensPerCorrect": 704,
+      "disagree": 5
+    },
+    "concise": {
+      "graded": 34,
+      "correct": 34,
+      "tokensPerCorrect": 352,
+      "disagree": 2
+    },
+    "caveman": {
+      "graded": 34,
+      "correct": 34,
+      "tokensPerCorrect": 552,
+      "disagree": 3
+    }
+  },
+  "paired": {
+    "tasks": 34,
+    "shorter": 0,
+    "ties": 0,
+    "medianChange": 0.45233097588341337
+  }
+}

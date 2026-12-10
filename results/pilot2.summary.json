@@ -1,0 +1,74 @@
+{
+  "arms": {
+    "none": {
+      "answers": 3,
+      "errors": 0,
+      "tokens": 993,
+      "medianTokens": 389,
+      "medianWords": 161,
+      "medianInput": 3125,
+      "medianWallS": 6.021,
+      "screen": 3,
+      "tokensPerChar": 0.3742932529212213
+    },
+    "concise": {
+      "answers": 3,
+      "errors": 0,
+      "tokens": 449,
+      "medianTokens": 196,
+      "medianWords": 76,
+      "medianInput": 3133,
+      "medianWallS": 5.828,
+      "screen": 3,
+      "tokensPerChar": 0.3785834738617201
+    },
+    "caveman": {
+      "answers": 3,
+      "errors": 0,
+      "tokens": 540,
+      "medianTokens": 206,
+      "medianWords": 70,
+      "medianInput": 4906,
+      "medianWallS": 4.648,
+      "screen": 3,
+      "tokensPerChar": 0.4041916167664671
+    }
+  },
+  "errors": 0,
+  "paired": {
+    "tasks": 3,
+    "shorter": 0,
+    "ties": 0,
+    "medianChange": 0.1989795918367347
+  },
+  "pairedWords": {
+    "tasks": 3,
+    "shorter": 2,
+    "ties": 0,
+    "medianChange": -0.07317073170731707
+  },
+  "vsNone": {
+    "concise": {
+      "tasks": 3,
+      "shorter": 3,
+      "ties": 0,
+      "medianChange": -0.578125
+    },
+    "caveman": {
+      "tasks": 3,
+      "shorter": 3,
+      "ties": 0,
+      "medianChange": -0.4704370179948586
+    }
+  },
+  "cavemanRowsWithoutSkill": 0,
+  "skillUnconfirmed": false,
+  "inputAboveConciseTwin": {
+    "calls": 3,
+    "min": 1763,
+    "max": 1777
+  },
+  "models": [
+    "claude-opus-5-5"
+  ]
+}
